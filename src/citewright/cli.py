@@ -5,7 +5,7 @@ Provides commands for renaming PDFs, media files, and managing configuration.
 """
 
 import logging
-import sys
+import os
 from pathlib import Path
 from typing import Optional
 
@@ -14,20 +14,19 @@ from rich.console import Console
 from rich.table import Table
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.panel import Panel
-from rich.text import Text
 
 from . import __version__
 from .pdf_renamer import PDFRenamer
 from .media_renamer import MediaRenamer
 from .bibtex_manager import BibTeXManager
-from .utils.config import get_config, reload_config, Config, CONFIG_FILE
+from .utils.config import get_config, CONFIG_FILE
 
 console = Console()
 
 
 def setup_logging(verbose: bool = False) -> None:
-    """Configure logging based on verbosity."""
-    level = logging.DEBUG if verbose else logging.INFO
+    """Configure logging based on verbosity (quiet unless -v, so the tables stay readable)."""
+    level = logging.DEBUG if verbose else logging.WARNING
     logging.basicConfig(
         level=level,
         format="%(levelname)s: %(message)s",
@@ -53,7 +52,7 @@ def main(ctx: click.Context, verbose: bool) -> None:
 @main.command()
 @click.argument("path", type=click.Path(exists=True))
 @click.option("-r", "--recursive", is_flag=True, help="Process subdirectories")
-@click.option("-n", "--dry-run", is_flag=True, default=True, help="Preview changes without renaming (default)")
+@click.option("-n", "--dry-run", is_flag=True, help="Preview changes without renaming (the default; wins over --execute)")
 @click.option("--execute", is_flag=True, help="Actually perform the renames")
 @click.option("--ai", is_flag=True, help="Enable LLM analysis for difficult files")
 @click.option("-b", "--bibtex", type=click.Path(), help="Output BibTeX file path")
@@ -70,7 +69,7 @@ def pdf(
     """
     Rename academic documents based on metadata.
     
-    PATH can be a single file or a directory. Supports: PDF, TXT, MD, DOC, DOCX, PY
+    PATH can be a single file or a directory. Supports: PDF, TXT, MD, DOCX, PY
     
     By default, runs in dry-run mode (preview only). Use --execute to perform renames.
     
@@ -84,8 +83,8 @@ def pdf(
     """
     target = Path(path)
     
-    # Determine actual dry_run state
-    actual_dry_run = not execute
+    # Dry run unless --execute is given; an explicit --dry-run always wins
+    actual_dry_run = dry_run or not execute
     
     # Update config if AI requested
     if ai:
@@ -96,13 +95,17 @@ def pdf(
     bibtex_manager = None
     
     if bibtex:
-        bibtex_manager = BibTeXManager(Path(bibtex))
+        try:
+            bibtex_manager = BibTeXManager(Path(bibtex))
+        except RuntimeError as e:
+            console.print(f"[red]{e}[/red]")
+            raise SystemExit(1)
     
     console.print(Panel.fit(
         f"[bold blue]CiteWright PDF Renamer[/bold blue]\n"
         f"Target: {target}\n"
         f"Mode: {'[yellow]DRY RUN[/yellow]' if actual_dry_run else '[green]EXECUTE[/green]'}\n"
-        f"AI: {'[green]Enabled[/green]' if ai else '[dim]Disabled[/dim]'}",
+        f"LLM: {'[green]Enabled[/green]' if ai else '[dim]Disabled[/dim]'}",
         title="Configuration"
     ))
     
@@ -110,6 +113,7 @@ def pdf(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),
         console=console,
+        transient=True,
     ) as progress:
         if target.is_file():
             task = progress.add_task("Processing file...", total=1)
@@ -126,8 +130,8 @@ def pdf(
     
     # Display results
     table = Table(title="Rename Operations")
-    table.add_column("Original", style="dim")
-    table.add_column("New Name", style="green")
+    table.add_column("Original", style="dim", overflow="fold")
+    table.add_column("New Name", style="green", overflow="fold")
     table.add_column("Strategy", style="cyan")
     table.add_column("Status")
     
@@ -145,8 +149,8 @@ def pdf(
             success_count += 1
         
         table.add_row(
-            op.original_path.name[:40],
-            op.new_path.name[:40],
+            op.original_path.name,
+            op.new_path.name,
             op.strategy,
             status,
         )
@@ -172,7 +176,7 @@ def pdf(
 @main.command()
 @click.argument("path", type=click.Path(exists=True))
 @click.option("-r", "--recursive", is_flag=True, help="Process subdirectories")
-@click.option("-n", "--dry-run", is_flag=True, default=True, help="Preview changes without renaming (default)")
+@click.option("-n", "--dry-run", is_flag=True, help="Preview changes without renaming (the default; wins over --execute)")
 @click.option("--execute", is_flag=True, help="Actually perform the renames")
 @click.option("--ai", is_flag=True, help="Use vision model for image descriptions")
 @click.pass_context
@@ -199,7 +203,7 @@ def media(
         citewright media ~/photos/ --ai --execute   # Use vision model
     """
     target = Path(path)
-    actual_dry_run = not execute
+    actual_dry_run = dry_run or not execute
     
     if ai:
         config = get_config()
@@ -211,7 +215,7 @@ def media(
         f"[bold blue]CiteWright Media Renamer[/bold blue]\n"
         f"Target: {target}\n"
         f"Mode: {'[yellow]DRY RUN[/yellow]' if actual_dry_run else '[green]EXECUTE[/green]'}\n"
-        f"AI Vision: {'[green]Enabled[/green]' if ai else '[dim]Disabled[/dim]'}",
+        f"Vision model: {'[green]Enabled[/green]' if ai else '[dim]Disabled[/dim]'}",
         title="Configuration"
     ))
     
@@ -219,6 +223,7 @@ def media(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),
         console=console,
+        transient=True,
     ) as progress:
         if target.is_file():
             task = progress.add_task("Processing file...", total=1)
@@ -236,8 +241,8 @@ def media(
     
     # Display results
     table = Table(title="Rename Operations")
-    table.add_column("Original", style="dim")
-    table.add_column("New Name", style="green")
+    table.add_column("Original", style="dim", overflow="fold")
+    table.add_column("New Name", style="green", overflow="fold")
     table.add_column("Method", style="cyan")
     table.add_column("Status")
     
@@ -245,15 +250,15 @@ def media(
         if op.new_path == op.original_path:
             status = "[dim]unchanged[/dim]"
         elif op.error:
-            status = f"[red]error[/red]"
+            status = f"[red]error: {op.error}[/red]"
         elif actual_dry_run:
             status = "[yellow]preview[/yellow]"
         else:
             status = "[green]renamed[/green]"
         
         table.add_row(
-            op.original_path.name[:40],
-            op.new_path.name[:40],
+            op.original_path.name,
+            op.new_path.name,
             op.method,
             status,
         )
@@ -268,28 +273,42 @@ def media(
 @click.pass_context
 def undo(ctx: click.Context) -> None:
     """
-    Undo the last batch of rename operations.
+    Undo the most recent run of renames.
     
-    Works for both PDF and media renames.
+    Works for both PDF and media renames. Only the latest run is reverted;
+    run it again to step further back. A file is left alone if its old name
+    has been taken by another file since.
     """
-    pdf_renamer = PDFRenamer()
-    media_renamer = MediaRenamer()
+    renamers = [PDFRenamer(), MediaRenamer()]
+    batches = [r.latest_batch() for r in renamers]
+    latest = max((b for b in batches if b is not None), default=None)
     
-    pdf_undone = pdf_renamer.undo_last()
-    media_undone = media_renamer.undo_last()
+    if latest is None:
+        console.print("[yellow]No operations to undo.[/yellow]")
+        return
     
-    total = pdf_undone + media_undone
+    total = 0
+    skipped = []
+    for renamer, batch in zip(renamers, batches):
+        if batch == latest:
+            total += renamer.undo_last(batch)
+            skipped.extend(renamer.undo_skipped)
     
     if total > 0:
         console.print(f"[green]Successfully undid {total} rename operations.[/green]")
-    else:
+    for op in skipped:
+        console.print(
+            f"[yellow]Left as {op.new_path.name}: could not restore {op.original_path} "
+            f"(the old name is taken or the file moved).[/yellow]"
+        )
+    if total == 0 and not skipped:
         console.print("[yellow]No operations to undo.[/yellow]")
 
 
 @main.command()
 @click.option("--show", is_flag=True, help="Show current configuration")
-@click.option("--ai-provider", type=click.Choice(["ollama", "openai", "anthropic", "gemini"]), help="Set AI provider")
-@click.option("--ai-enabled/--ai-disabled", default=None, help="Enable/disable AI features")
+@click.option("--ai-provider", type=click.Choice(["ollama", "openai", "anthropic", "gemini"]), help="Set LLM provider")
+@click.option("--ai-enabled/--ai-disabled", default=None, help="Enable/disable LLM features")
 @click.option("--max-title-words", type=int, help="Maximum words in title for filename")
 @click.option("--unpaywall-email", type=str, help="Email for Unpaywall API")
 @click.pass_context
@@ -382,7 +401,6 @@ def sources(ctx: click.Context) -> None:
     ai_table.add_column("Env Variable", style="dim")
     ai_table.add_column("Status")
     
-    import os
     ai_providers = [
         ("Ollama", "N/A (local)", "[green]Available[/green]" if True else "[red]Not running[/red]"),
         ("OpenAI", "OPENAI_API_KEY", "[green]Configured[/green]" if os.getenv("OPENAI_API_KEY") else "[dim]Not configured[/dim]"),

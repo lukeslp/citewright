@@ -9,17 +9,21 @@ import logging
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set
 
-from .aggregator import MetadataAggregator, AggregationResult
+from .aggregator import MetadataAggregator
 from .api.clients import PaperMetadata
 from .utils.config import get_config, LOG_DIR
 from .utils.extractors import clean_text_for_filename, extract_author_lastname
+from .utils.fileops import choose_target, find_files, name_key, safe_rename
 
 logger = logging.getLogger(__name__)
 
 # Rename log file
 RENAME_LOG_FILE = LOG_DIR / "pdf_rename_log.json"
+
+# Document types the pdf command looks at
+DOCUMENT_EXTENSIONS = (".pdf", ".txt", ".md", ".docx", ".py")
 
 
 class RenameOperation:
@@ -32,12 +36,14 @@ class RenameOperation:
         metadata: Optional[PaperMetadata],
         strategy: str,
         dry_run: bool = True,
+        batch: str = "",
     ):
         self.original_path = original_path
         self.new_path = new_path
         self.metadata = metadata
         self.strategy = strategy
         self.dry_run = dry_run
+        self.batch = batch
         self.timestamp = datetime.now().isoformat()
         self.executed = False
         self.error: Optional[str] = None
@@ -50,23 +56,20 @@ class RenameOperation:
             "metadata": self.metadata.to_dict() if self.metadata else None,
             "strategy": self.strategy,
             "dry_run": self.dry_run,
+            "batch": self.batch,
             "timestamp": self.timestamp,
             "executed": self.executed,
             "error": self.error,
         }
     
     def execute(self) -> bool:
-        """Execute the rename operation."""
+        """Execute the rename operation. Never replaces an existing file."""
         if self.dry_run:
             self.executed = False
             return True
         
         try:
-            # Ensure target directory exists
-            self.new_path.parent.mkdir(parents=True, exist_ok=True)
-            
-            # Rename the file
-            self.original_path.rename(self.new_path)
+            safe_rename(self.original_path, self.new_path)
             self.executed = True
             return True
         except Exception as e:
@@ -75,12 +78,14 @@ class RenameOperation:
             return False
     
     def undo(self) -> bool:
-        """Undo the rename operation."""
+        """Undo the rename operation. Skips it if the old name is now taken."""
         if not self.executed or self.dry_run:
             return False
         
         try:
-            self.new_path.rename(self.original_path)
+            if not self.new_path.exists():
+                raise FileNotFoundError(f"renamed file is gone: {self.new_path}")
+            safe_rename(self.new_path, self.original_path)
             self.executed = False
             return True
         except Exception as e:
@@ -100,6 +105,11 @@ class PDFRenamer:
         self.config = get_config()
         self.aggregator = MetadataAggregator()
         self.operations: List[RenameOperation] = []
+        # One batch per run, so undo can revert just the most recent run
+        self.batch_id = datetime.now().isoformat()
+        # Names claimed during this run (new names, plus old names of renamed files)
+        self._reserved: Set[str] = set()
+        self.undo_skipped: List[RenameOperation] = []
         self._load_log()
     
     def _load_log(self) -> None:
@@ -117,6 +127,7 @@ class PDFRenamer:
                                 metadata=None,  # Metadata not needed for undo
                                 strategy=op_data.get("strategy", "unknown"),
                                 dry_run=False,
+                                batch=op_data.get("batch", ""),
                             )
                             op.executed = True
                             op.timestamp = op_data.get("timestamp", "")
@@ -125,10 +136,10 @@ class PDFRenamer:
                 pass
     
     def _save_log(self) -> None:
-        """Save the rename log to disk."""
+        """Save the rename log to disk (executed renames only; that is all undo needs)."""
         log_data = {
             "last_updated": datetime.now().isoformat(),
-            "operations": [op.to_dict() for op in self.operations],
+            "operations": [op.to_dict() for op in self.operations if op.executed],
         }
         
         RENAME_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -220,15 +231,7 @@ class PDFRenamer:
         
         # Generate new filename
         new_filename = self.generate_filename(result.metadata, pdf_path)
-        new_path = pdf_path.parent / new_filename
-        
-        # Handle filename conflicts
-        counter = 1
-        base_path = new_path
-        while new_path.exists() and new_path != pdf_path:
-            stem = base_path.stem
-            new_path = base_path.parent / f"{stem}_{counter}{base_path.suffix}"
-            counter += 1
+        new_path = choose_target(pdf_path.parent / new_filename, pdf_path, self._reserved)
         
         # Skip if filename unchanged
         if new_path == pdf_path:
@@ -248,11 +251,21 @@ class PDFRenamer:
             metadata=result.metadata,
             strategy=result.strategy,
             dry_run=dry_run,
+            batch=self.batch_id,
         )
         
-        # Execute if not dry run
+        # Claim the new name (and keep the old one) for the rest of this run,
+        # so the preview and the real run pick the same names
+        self._reserved.add(name_key(new_path))
+        self._reserved.add(name_key(pdf_path))
+        
+        # Execute if not dry run, and log each rename as it happens
         if not dry_run:
             operation.execute()
+            if operation.executed:
+                self.operations.append(operation)
+                self._save_log()
+            return operation
         
         self.operations.append(operation)
         return operation
@@ -274,13 +287,7 @@ class PDFRenamer:
         Returns:
             List of RenameOperations.
         """
-        # Supported formats
-        extensions = ['*.pdf', '*.txt', '*.md', '*.doc', '*.docx', '*.py']
-        
-        files = []
-        for ext in extensions:
-            pattern = f"**/{ext}" if recursive else ext
-            files.extend(directory.glob(pattern))
+        files = find_files(directory, DOCUMENT_EXTENSIONS, recursive=recursive)
         
         logger.info(f"Found {len(files)} document files in {directory}")
         
@@ -289,22 +296,39 @@ class PDFRenamer:
             operation = self.process_file(file_path, dry_run=dry_run)
             operations.append(operation)
         
-        # Save log
-        self._save_log()
-        
         return operations
     
-    def undo_last(self) -> int:
+    def latest_batch(self) -> Optional[str]:
+        """Batch id of the most recent run that renamed something, or None."""
+        batches = [op.batch for op in self.operations if op.executed]
+        return max(batches) if batches else None
+    
+    def undo_last(self, batch: Optional[str] = None) -> int:
         """
-        Undo the last batch of rename operations.
+        Undo the most recent batch of rename operations.
+        
+        Args:
+            batch: Batch id to undo. Defaults to the most recent one.
         
         Returns:
-            Number of operations undone.
+            Number of operations undone. Renames that could not be undone
+            (the old name is taken again, or the file was moved) are left
+            in place and listed in ``self.undo_skipped``.
         """
+        if batch is None:
+            batch = self.latest_batch()
+        self.undo_skipped = []
+        if batch is None:
+            return 0
+        
         undone = 0
         for operation in reversed(self.operations):
-            if operation.executed and operation.undo():
+            if not operation.executed or operation.batch != batch:
+                continue
+            if operation.undo():
                 undone += 1
+            else:
+                self.undo_skipped.append(operation)
         
         self._save_log()
         return undone
