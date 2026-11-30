@@ -1,6 +1,6 @@
 # CiteWright
 
-[![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Status: Active](https://img.shields.io/badge/status-active-success.svg)]()
 
@@ -14,9 +14,9 @@ I wrote this because I got mass-downloading papers from Sci-Hub and then staring
 
 - Strips text from documents and uses **arXiv, Semantic Scholar, Crossref, PubMed, OpenLibrary, and Unpaywall** to find the actual source
 - Renames files to `Author_Year_Title.ext` like a civilized person
-- Handles **PDF, TXT, Markdown, DOC/DOCX, and Python files** - throw it at it, let's find out
+- Handles **PDF, TXT, Markdown, DOCX, and Python files** - throw it at it, let's find out
 - Maintains a BibTeX database so you don't have to
-- Logs everything, doesn't break anything, asks before doing anything destructive
+- Logs everything, doesn't break anything, previews before doing anything destructive (and never overwrites an existing file)
 - **Optionally** uses a local LLM (Ollama) or cloud providers (OpenAI, Anthropic, Gemini) if the free APIs come up empty
 
 ## The Philosophy
@@ -78,7 +78,7 @@ citewright media ~/photos --execute
 citewright media ~/photos --ai --execute
 ```
 
-**Oh no go back:**
+**Oh no go back (reverts the most recent run; run it again to step further back):**
 ```bash
 citewright undo
 ```
@@ -96,12 +96,15 @@ citewright config --unpaywall-email "you@example.com"
 
 The Unpaywall email is optional but they appreciate it. Be cool.
 
+## Tests
+
+```bash
+pip install -e ".[dev]"
+pytest
+```
+
+The tests make their own sample PDFs and never touch the network.
+
 ## License
 
 MIT. Do whatever.
-
-## Author
-
-Luke Steuber
-https://github.com/lukeslp
-luke@dr.eamer.dev
