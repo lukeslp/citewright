@@ -5,9 +5,19 @@ Handles extracting text, DOIs, arXiv IDs, ISBNs, and metadata from PDF files.
 """
 
 import re
+import unicodedata
 from pathlib import Path
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Optional, List
 from dataclasses import dataclass
+
+
+def _open_pdf(pdf_path: Path):
+    """Open a PDF with PyMuPDF (new ``pymupdf`` import name, old ``fitz`` as fallback)."""
+    try:
+        import pymupdf
+    except ImportError:  # PyMuPDF older than 1.24
+        import fitz as pymupdf
+    return pymupdf.open(pdf_path)
 
 
 @dataclass
@@ -33,9 +43,9 @@ class ExtractedMetadata:
 
 
 # Regex patterns for identifier extraction
+# DOIs always start with "10." followed by a registrant code of 4+ digits
 DOI_PATTERNS = [
-    r'(?:doi[:\s]*)?(?:https?://(?:dx\.)?doi\.org/)?([10]\.\d{4,}/[^\s\]>"\']+)',
-    r'DOI[:\s]+([10]\.\d{4,}/[^\s\]>"\']+)',
+    r'(?:doi[:\s]*)?(?:https?://(?:dx\.)?doi\.org/)?(10\.\d{4,}(?:\.\d+)*/[^\s\]>"\']+)',
 ]
 
 ARXIV_PATTERNS = [
@@ -59,6 +69,13 @@ PMID_PATTERNS = [
 
 YEAR_PATTERN = r'\b(19\d{2}|20[0-3]\d)\b'
 
+# Embedded PDF titles that are really leftovers from the authoring tool
+JUNK_TITLE_PATTERN = re.compile(
+    r'^\s*(microsoft (word|powerpoint|excel) - |untitled\b)'
+    r'|\.(docx?|pdf|tex|dvi|ps|pptx?|rtf|odt)\s*$',
+    re.IGNORECASE,
+)
+
 
 def extract_text_from_file(file_path: Path, max_chars: int = 5000) -> Optional[str]:
     """
@@ -77,7 +94,7 @@ def extract_text_from_file(file_path: Path, max_chars: int = 5000) -> Optional[s
         return extract_text_from_pdf(file_path, max_chars=max_chars)
     elif suffix in ['.txt', '.md', '.py']:
         return extract_text_from_text_file(file_path, max_chars=max_chars)
-    elif suffix in ['.doc', '.docx']:
+    elif suffix == '.docx':
         return extract_text_from_docx(file_path, max_chars=max_chars)
     else:
         return None
@@ -96,9 +113,7 @@ def extract_text_from_pdf(pdf_path: Path, max_pages: int = 3, max_chars: int = 5
         Extracted text or None if extraction fails.
     """
     try:
-        import fitz  # PyMuPDF
-        
-        doc = fitz.open(pdf_path)
+        doc = _open_pdf(pdf_path)
         text_parts = []
         
         for page_num in range(min(max_pages, len(doc))):
@@ -147,7 +162,7 @@ def extract_text_from_text_file(file_path: Path, max_chars: int = 5000) -> Optio
 
 def extract_text_from_docx(file_path: Path, max_chars: int = 5000) -> Optional[str]:
     """
-    Extract text from Word documents (.doc, .docx).
+    Extract text from Word documents (.docx; python-docx cannot read old .doc files).
     
     Args:
         file_path: Path to the Word document.
@@ -188,9 +203,7 @@ def extract_pdf_metadata(pdf_path: Path) -> ExtractedMetadata:
     metadata = ExtractedMetadata()
     
     try:
-        import fitz  # PyMuPDF
-        
-        doc = fitz.open(pdf_path)
+        doc = _open_pdf(pdf_path)
         pdf_meta = doc.metadata
         doc.close()
         
@@ -198,12 +211,13 @@ def extract_pdf_metadata(pdf_path: Path) -> ExtractedMetadata:
             return metadata
         
         # Extract title
-        title = pdf_meta.get("title", "").strip()
-        if title and len(title) > 5:  # Ignore very short/empty titles
+        title = (pdf_meta.get("title") or "").strip()
+        # Ignore very short titles and authoring-tool leftovers like "Microsoft Word - draft.docx"
+        if title and len(title) > 5 and not JUNK_TITLE_PATTERN.search(title):
             metadata.title = title
         
         # Extract author
-        author = pdf_meta.get("author", "").strip()
+        author = (pdf_meta.get("author") or "").strip()
         if author:
             # Split on common separators
             authors = re.split(r'[,;&]|\band\b', author)
@@ -306,6 +320,10 @@ def clean_text_for_filename(text: str, max_words: int = 5) -> str:
     Returns:
         Cleaned text suitable for a filename.
     """
+    # Fold accents so "Müller" becomes "muller" rather than "mller"
+    text = unicodedata.normalize('NFKD', text)
+    text = ''.join(ch for ch in text if not unicodedata.combining(ch))
+    
     # Convert to lowercase
     text = text.lower()
     
