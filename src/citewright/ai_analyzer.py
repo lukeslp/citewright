@@ -14,7 +14,7 @@ Supports multiple providers:
 import json
 import logging
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Dict, Any, List, Optional
 
 from .api.clients import PaperMetadata
 from .utils.config import get_config
@@ -205,18 +205,33 @@ class AIAnalyzer:
             
             data = json.loads(content)
             
-            # Validate required field
-            if not data.get("title"):
+            # The answer is based on untrusted document text: accept only the
+            # expected types. PaperMetadata also drops any year that is not a
+            # plain four-digit year.
+            if not isinstance(data, dict):
+                logger.warning("LLM response is not a JSON object")
+                return None
+            
+            def text(value: Any) -> Optional[str]:
+                return value.strip() if isinstance(value, str) and value.strip() else None
+            
+            def text_list(value: Any) -> List[str]:
+                if not isinstance(value, list):
+                    return []
+                return [item.strip() for item in value if isinstance(item, str) and item.strip()]
+            
+            title = text(data.get("title"))
+            if not title:
                 logger.warning("LLM response missing title")
                 return None
             
             return PaperMetadata(
-                title=data["title"],
-                authors=data.get("authors", []),
+                title=title,
+                authors=text_list(data.get("authors")),
                 year=data.get("year"),
-                abstract=data.get("abstract"),
-                venue=data.get("venue"),
-                keywords=data.get("keywords", []),
+                abstract=text(data.get("abstract")),
+                venue=text(data.get("venue")),
+                keywords=text_list(data.get("keywords")),
                 source="ai_analysis",
                 confidence=0.6,  # Lower confidence for LLM-extracted data
             )

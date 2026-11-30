@@ -6,9 +6,32 @@ Handles extracting text, DOIs, arXiv IDs, ISBNs, and metadata from PDF files.
 
 import re
 import unicodedata
+from datetime import date
 from pathlib import Path
-from typing import Optional, List
+from typing import Any, Optional, List
 from dataclasses import dataclass
+
+# Oldest year accepted as a publication year
+MIN_YEAR = 1400
+
+
+def normalize_year(value: Any) -> Optional[int]:
+    """Return a plausible publication year, or None.
+
+    Accepts an int, or a string of exactly four digits, between 1400 and next
+    year. Anything else is dropped. Years come from APIs and from LLM output
+    based on untrusted document text, and they end up in filenames, so a value
+    like "../../x" must never get through.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        year = value
+    elif isinstance(value, str) and re.fullmatch(r"[0-9]{4}", value.strip()):
+        year = int(value.strip())
+    else:
+        return None
+    return year if MIN_YEAR <= year <= date.today().year + 1 else None
 
 
 def _open_pdf(pdf_path: Path):
@@ -40,6 +63,7 @@ class ExtractedMetadata:
     def __post_init__(self):
         if self.authors is None:
             self.authors = []
+        self.year = normalize_year(self.year)
 
 
 # Regex patterns for identifier extraction
@@ -321,7 +345,7 @@ def clean_text_for_filename(text: str, max_words: int = 5) -> str:
         Cleaned text suitable for a filename.
     """
     # Fold accents so "Müller" becomes "muller" rather than "mller"
-    text = unicodedata.normalize('NFKD', text)
+    text = unicodedata.normalize('NFKD', str(text))
     text = ''.join(ch for ch in text if not unicodedata.combining(ch))
     
     # Convert to lowercase

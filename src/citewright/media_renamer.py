@@ -14,7 +14,15 @@ from typing import Dict, List, Optional, Set
 
 from .utils.config import get_config, LOG_DIR
 from .utils.extractors import clean_text_for_filename
-from .utils.fileops import choose_target, find_files, name_key, safe_rename
+from .utils.fileops import (
+    UnsafeFilenameError,
+    choose_target,
+    find_files,
+    is_safe_filename,
+    name_key,
+    safe_rename,
+    target_in_same_folder,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -273,8 +281,13 @@ class MediaRenamer:
             
         Returns:
             Generated filename.
+        
+        Raises:
+            UnsafeFilenameError: if no usable, visible name can be built.
         """
         parts = []
+        
+        # Every part goes through clean_text_for_filename (a-z, 0-9, "_" only)
         
         # Use vision model description if available
         if ai_description:
@@ -290,8 +303,8 @@ class MediaRenamer:
                 # Parse common date formats
                 for fmt in ["%Y:%m:%d %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y%m%d"]:
                     try:
-                        dt = datetime.strptime(date_str, fmt)
-                        parts.insert(0, dt.strftime("%Y%m%d"))
+                        dt = datetime.strptime(str(date_str), fmt)
+                        parts.insert(0, clean_text_for_filename(dt.strftime("%Y%m%d"), max_words=1))
                         break
                     except ValueError:
                         continue
@@ -307,7 +320,7 @@ class MediaRenamer:
         width = metadata.get("width")
         height = metadata.get("height")
         if width and height and not ai_description:
-            parts.append(f"{width}x{height}")
+            parts.append(clean_text_for_filename(f"{width}x{height}", max_words=1))
         
         # Fallback to original stem
         if not parts:
@@ -316,7 +329,10 @@ class MediaRenamer:
         filename = "_".join(parts)
         filename = re.sub(r"_+", "_", filename).strip("_")
         
-        return f"{filename}{original_path.suffix.lower()}"
+        result = f"{filename}{original_path.suffix.lower()}"
+        if not filename or not is_safe_filename(result):
+            raise UnsafeFilenameError(f"no usable filename for {original_path.name}")
+        return result
     
     def process_file(
         self,
@@ -359,9 +375,23 @@ class MediaRenamer:
             except Exception as e:
                 logger.debug(f"vision model analysis failed: {e}")
         
-        # Generate new filename
-        new_filename = self.generate_filename(metadata, file_path, ai_description)
-        new_path = choose_target(file_path.parent / new_filename, file_path, self._reserved)
+        # Generate new filename; it must stay in the file's own folder
+        try:
+            new_filename = self.generate_filename(metadata, file_path, ai_description)
+            desired = target_in_same_folder(file_path, new_filename)
+        except UnsafeFilenameError as e:
+            logger.error(f"Skipping {file_path.name}: {e}")
+            skipped = MediaRenameOperation(
+                original_path=file_path,
+                new_path=file_path,
+                metadata=metadata,
+                method=method,
+                dry_run=dry_run,
+                batch=self.batch_id,
+            )
+            skipped.error = str(e)
+            return skipped
+        new_path = choose_target(desired, file_path, self._reserved)
         
         # Create operation
         operation = MediaRenameOperation(

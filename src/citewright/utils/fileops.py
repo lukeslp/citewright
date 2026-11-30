@@ -10,6 +10,32 @@ import os
 from pathlib import Path
 from typing import Iterable, List, Set
 
+# Characters that must never appear in a generated filename
+_FORBIDDEN = {"/", "\\", "\0"} | {sep for sep in (os.sep, os.altsep) if sep}
+
+
+class UnsafeFilenameError(ValueError):
+    """A generated name would be hidden, empty, or point outside the file's folder."""
+
+
+def is_safe_filename(name: str) -> bool:
+    """True for a plain, visible filename: no separators, no NUL, no leading dot."""
+    return (
+        bool(name)
+        and not name.startswith(".")
+        and not any(ch in name for ch in _FORBIDDEN)
+    )
+
+
+def target_in_same_folder(original: Path, filename: str) -> Path:
+    """Path for ``filename`` next to ``original``; raises if it would land anywhere else."""
+    if not is_safe_filename(filename):
+        raise UnsafeFilenameError(f"refusing unsafe filename {filename!r}")
+    target = original.parent / filename
+    if target.parent.resolve() != original.parent.resolve():
+        raise UnsafeFilenameError(f"refusing to move {original.name} out of its folder")
+    return target
+
 
 def same_file(a: Path, b: Path) -> bool:
     """True if both paths exist and point at the same file (case-insensitive disks included)."""
@@ -62,8 +88,10 @@ def safe_rename(src: Path, dst: Path) -> None:
 
     ``Path.rename`` silently overwrites on macOS and Linux, so check again
     right before renaming. A case-only rename of the same file is allowed.
+    Renames never leave the folder (this also covers undo from a log file).
     """
+    if dst.name in ("", ".", "..") or dst.parent.resolve() != src.parent.resolve():
+        raise UnsafeFilenameError(f"refusing to move {src} to {dst}")
     if dst.exists() and not same_file(src, dst):
         raise FileExistsError(f"refusing to overwrite existing file: {dst}")
-    dst.parent.mkdir(parents=True, exist_ok=True)
     src.rename(dst)

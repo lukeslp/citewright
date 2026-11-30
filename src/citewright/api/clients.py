@@ -19,6 +19,7 @@ from urllib.parse import quote
 import requests
 
 from .. import __version__
+from ..utils.extractors import normalize_year
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,10 @@ class PaperMetadata:
     keywords: List[str] = field(default_factory=list)
     source: str = "unknown"
     confidence: float = 0.0
+    
+    def __post_init__(self):
+        # Years reach filenames; drop anything that is not a plain year
+        self.year = normalize_year(self.year)
     
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary."""

@@ -137,10 +137,10 @@ def pdf(
     
     success_count = 0
     for op in operations:
-        if op.new_path == op.original_path:
-            status = "[dim]unchanged[/dim]"
-        elif op.error:
+        if op.error:
             status = f"[red]error: {op.error}[/red]"
+        elif op.new_path == op.original_path:
+            status = "[dim]unchanged[/dim]"
         elif actual_dry_run:
             status = "[yellow]preview[/yellow]"
             success_count += 1
@@ -247,10 +247,10 @@ def media(
     table.add_column("Status")
     
     for op in operations:
-        if op.new_path == op.original_path:
-            status = "[dim]unchanged[/dim]"
-        elif op.error:
+        if op.error:
             status = f"[red]error: {op.error}[/red]"
+        elif op.new_path == op.original_path:
+            status = "[dim]unchanged[/dim]"
         elif actual_dry_run:
             status = "[yellow]preview[/yellow]"
         else:
