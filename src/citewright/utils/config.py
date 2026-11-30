@@ -17,9 +17,8 @@ CACHE_DIR = Path.home() / ".cache" / APP_NAME
 LOG_DIR = Path.home() / ".local" / "share" / APP_NAME
 CONFIG_FILE = CONFIG_DIR / "config.json"
 
-# Ensure directories exist
-for directory in [CONFIG_DIR, CACHE_DIR, LOG_DIR]:
-    directory.mkdir(parents=True, exist_ok=True)
+# Directories are created when something is first written there, so --help
+# and dry runs leave the home directory alone.
 
 
 # Supported LLM providers with their configurations
