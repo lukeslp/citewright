@@ -6,8 +6,11 @@ multiple APIs in a prioritized order to find the best metadata for a document.
 """
 
 import logging
+import re
+import unicodedata
+from difflib import SequenceMatcher
 from pathlib import Path
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict
 from dataclasses import dataclass
 
 from .api.clients import (
@@ -29,6 +32,31 @@ from .utils.extractors import (
 from .utils.config import get_config
 
 logger = logging.getLogger(__name__)
+
+# How close a search hit's title must be to the document's own title
+TITLE_MATCH_THRESHOLD = 0.85
+
+
+def _normalize_title(title: str) -> str:
+    text = unicodedata.normalize("NFKD", title)
+    text = "".join(ch for ch in text if not unicodedata.combining(ch)).lower()
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+    return " ".join(text.split())
+
+
+def titles_match(local_title: str, found_title: str) -> bool:
+    """True when a search result's title really is the document's title.
+
+    Accepts near-identical titles, or one title that starts the other when the
+    shorter one has at least four words (a title without its subtitle).
+    """
+    a, b = _normalize_title(local_title), _normalize_title(found_title)
+    if not a or not b:
+        return False
+    if SequenceMatcher(None, a, b).ratio() >= TITLE_MATCH_THRESHOLD:
+        return True
+    shorter, longer = sorted((a, b), key=len)
+    return len(shorter.split()) >= 4 and longer.startswith(shorter)
 
 
 @dataclass
@@ -76,6 +104,9 @@ class MetadataAggregator:
         
         # Cache for API results
         self._cache: Dict[str, PaperMetadata] = {}
+        
+        # LLM analyzer, created on first use (only when LLM analysis is enabled)
+        self._llm = None
     
     def aggregate(self, pdf_path: Path) -> AggregationResult:
         """
@@ -92,7 +123,10 @@ class MetadataAggregator:
         all_results: List[PaperMetadata] = []
         
         # Step 1: Extract local metadata and text
-        local_metadata = extract_pdf_metadata(pdf_path)
+        if pdf_path.suffix.lower() == ".pdf":
+            local_metadata = extract_pdf_metadata(pdf_path)
+        else:
+            local_metadata = ExtractedMetadata()
         text = extract_text_from_file(pdf_path)
         
         # Step 2: Extract identifiers from text
@@ -180,7 +214,20 @@ class MetadataAggregator:
                     all_results=all_results,
                 )
         
-        # Strategy 6: Use local metadata as fallback
+        # Strategy 6: LLM analysis (optional, only with --ai or ai_enabled in config)
+        if text and get_config().ai_enabled:
+            result = self._analyze_with_llm(text, pdf_path.name)
+            if result:
+                all_results.append(result)
+                return AggregationResult(
+                    metadata=result,
+                    strategy="llm_analysis",
+                    identifiers=identifiers,
+                    local_metadata=local_metadata,
+                    all_results=all_results,
+                )
+        
+        # Strategy 7: Use local metadata as fallback
         if local_metadata.title or local_metadata.authors:
             logger.info("Using local PDF metadata as fallback")
             fallback = PaperMetadata(
@@ -199,8 +246,8 @@ class MetadataAggregator:
                 all_results=all_results,
             )
         
-        # No metadata found
-        logger.warning(f"Could not find metadata for: {pdf_path.name}")
+        # No metadata found (the renamer reports it)
+        logger.info(f"Could not find metadata for: {pdf_path.name}")
         return AggregationResult(
             metadata=None,
             strategy="failed",
@@ -208,6 +255,17 @@ class MetadataAggregator:
             local_metadata=local_metadata,
             all_results=all_results,
         )
+    
+    def _analyze_with_llm(self, text: str, filename: str) -> Optional[PaperMetadata]:
+        """Ask the configured LLM for metadata. Returns None on any failure."""
+        try:
+            if self._llm is None:
+                from .ai_analyzer import AIAnalyzer
+                self._llm = AIAnalyzer()
+            return self._llm.analyze_text(text, filename=filename)
+        except Exception as e:
+            logger.warning(f"LLM analysis failed: {e}")
+            return None
     
     def _lookup_by_doi(self, doi: str) -> Optional[PaperMetadata]:
         """Look up metadata by DOI from multiple sources."""
@@ -304,7 +362,13 @@ class MetadataAggregator:
         results: List[PaperMetadata],
         local_metadata: ExtractedMetadata
     ) -> Optional[PaperMetadata]:
-        """Select the best result from a list based on match quality."""
+        """Select the best result from a list based on match quality.
+
+        Only results whose title matches the document's title are considered,
+        so an unrelated first search hit never becomes the new filename.
+        """
+        if local_metadata.title:
+            results = [r for r in results if r.title and titles_match(local_metadata.title, r.title)]
         if not results:
             return None
         

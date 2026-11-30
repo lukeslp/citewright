@@ -5,7 +5,7 @@ A comprehensive tool for renaming academic papers and media files using
 multi-source metadata extraction with optional LLM enhancement.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 __author__ = "Luke Steuber"
 
 from .aggregator import MetadataAggregator
@@ -14,7 +14,7 @@ from .bibtex_manager import BibTeXManager
 
 __all__ = [
     "MetadataAggregator",
-    "PDFRenamer", 
+    "PDFRenamer",
     "BibTeXManager",
     "__version__",
 ]
