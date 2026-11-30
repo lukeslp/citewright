@@ -13,12 +13,11 @@ Supports multiple providers:
 
 import json
 import logging
-import os
 from pathlib import Path
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional
 
 from .api.clients import PaperMetadata
-from .utils.config import get_config, AI_PROVIDERS
+from .utils.config import get_config
 
 logger = logging.getLogger(__name__)
 

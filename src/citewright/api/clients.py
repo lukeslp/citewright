@@ -18,6 +18,8 @@ from urllib.parse import quote
 
 import requests
 
+from .. import __version__
+
 logger = logging.getLogger(__name__)
 
 
@@ -64,7 +66,7 @@ class BaseClient:
         self.timeout = timeout
         self.session = requests.Session()
         self.session.headers.update({
-            "User-Agent": "CiteWright/0.1.0 (https://github.com/lukeslp/citewright)"
+            "User-Agent": f"CiteWright/{__version__} (https://github.com/lukeslp/citewright)"
         })
     
     def _get(self, url: str, params: Dict = None, headers: Dict = None) -> Optional[Dict]:
@@ -172,8 +174,9 @@ class SemanticScholarClient(BaseClient):
     
     BASE_URL = "https://api.semanticscholar.org/graph/v1"
     
+    # The Graph API has no "doi" field; DOIs and arXiv IDs live in externalIds
     DEFAULT_FIELDS = [
-        "title", "authors", "year", "abstract", "doi",
+        "title", "authors", "year", "abstract", "externalIds",
         "venue", "url", "paperId", "citationCount"
     ]
     
@@ -223,25 +226,28 @@ class SemanticScholarClient(BaseClient):
         if not paper.get("title"):
             return None
         
-        authors = [a.get("name", "") for a in paper.get("authors", []) if a.get("name")]
+        authors = [a.get("name", "") for a in paper.get("authors") or [] if a.get("name")]
+        external_ids = paper.get("externalIds") or {}
+        doi = external_ids.get("DOI") or paper.get("doi")
         
         return PaperMetadata(
             title=paper["title"],
             authors=authors,
             year=paper.get("year"),
             abstract=paper.get("abstract"),
-            doi=paper.get("doi"),
+            doi=doi,
+            arxiv_id=external_ids.get("ArXiv"),
             venue=paper.get("venue"),
             url=paper.get("url"),
             source="semantic_scholar",
-            confidence=0.9 if paper.get("doi") else 0.75,
+            confidence=0.9 if doi else 0.75,
         )
 
 
 class ArxivClient(BaseClient):
     """Client for arXiv API."""
     
-    BASE_URL = "http://export.arxiv.org/api/query"
+    BASE_URL = "https://export.arxiv.org/api/query"
     
     def get_by_id(self, arxiv_id: str) -> Optional[PaperMetadata]:
         """Get paper by arXiv ID."""
