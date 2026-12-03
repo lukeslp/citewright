@@ -279,8 +279,22 @@ def extract_identifiers(text: str) -> ExtractedIdentifiers:
         match = re.search(pattern, text, re.IGNORECASE)
         if match:
             doi = match.group(1)
-            # Clean trailing punctuation
-            doi = re.sub(r'[,;.\s\]>"\')]+$', '', doi)
+            # Strip sentence punctuation and retain closing parentheses that belong to the DOI.
+            punctuation = ',;.\t\r\n ]>"\''
+            doi = doi.rstrip(punctuation)
+            if doi.endswith(")"):
+                depth = 0
+                unmatched = set()
+                for index, char in enumerate(doi):
+                    if char == "(":
+                        depth += 1
+                    elif char == ")":
+                        if depth:
+                            depth -= 1
+                        else:
+                            unmatched.add(index)
+                while len(doi) - 1 in unmatched:
+                    doi = doi[:-1].rstrip(punctuation)
             identifiers.doi = doi
             break
     
