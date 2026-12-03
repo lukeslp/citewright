@@ -14,6 +14,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.panel import Panel
+from rich.text import Text
 
 from . import __version__
 from .pdf_renamer import PDFRenamer
@@ -298,10 +299,11 @@ def undo(ctx: click.Context) -> None:
     if total > 0:
         console.print(f"[green]Successfully undid {total} rename operations.[/green]")
     for op in skipped:
-        console.print(
-            f"[yellow]Left as {op.new_path.name}: could not restore {op.original_path} "
-            f"(the old name is taken or the file moved).[/yellow]"
-        )
+        reason = op.error or "the old name is taken or the file moved"
+        console.print(Text(
+            f"Left as {op.new_path.name}: could not restore {op.original_path} ({reason}).",
+            style="yellow",
+        ))
     if total == 0 and not skipped:
         console.print("[yellow]No operations to undo.[/yellow]")
 

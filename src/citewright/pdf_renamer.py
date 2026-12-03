@@ -49,6 +49,7 @@ class RenameOperation:
     ):
         self.original_path = original_path
         self.new_path = new_path
+        self._undo_paths = original_path, new_path
         self.metadata = metadata
         self.strategy = strategy
         self.dry_run = dry_run
@@ -59,9 +60,10 @@ class RenameOperation:
     
     def to_dict(self) -> Dict:
         """Convert to dictionary for logging."""
+        original_path, new_path = self._undo_paths
         return {
-            "original_path": str(self.original_path),
-            "new_path": str(self.new_path),
+            "original_path": str(original_path),
+            "new_path": str(new_path),
             "metadata": self.metadata.to_dict() if self.metadata else None,
             "strategy": self.strategy,
             "dry_run": self.dry_run,
@@ -78,7 +80,10 @@ class RenameOperation:
             return True
         
         try:
-            safe_rename(self.original_path, self.new_path)
+            original_path = self.original_path.absolute()
+            new_path = self.new_path.absolute()
+            safe_rename(original_path, new_path)
+            self._undo_paths = original_path, new_path
             self.executed = True
             return True
         except Exception as e:
@@ -90,11 +95,17 @@ class RenameOperation:
         """Undo the rename operation. Skips it if the old name is now taken."""
         if not self.executed or self.dry_run:
             return False
+
+        original_path, new_path = self._undo_paths
+        if not original_path.is_absolute() or not new_path.is_absolute():
+            self.error = "relative paths in the undo log, so the original directory is unknown"
+            logger.warning(self.error)
+            return False
         
         try:
-            if not self.new_path.exists():
-                raise FileNotFoundError(f"renamed file is gone: {self.new_path}")
-            safe_rename(self.new_path, self.original_path)
+            if not new_path.exists():
+                raise FileNotFoundError(f"renamed file is gone: {new_path}")
+            safe_rename(new_path, original_path)
             self.executed = False
             return True
         except Exception as e:
