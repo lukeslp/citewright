@@ -100,7 +100,7 @@ def generate_cite_key(metadata: PaperMetadata) -> str:
                 parts.append(clean_word)
                 break
     
-    return "_".join(parts)
+    return "_".join(parts) or "unknown"
 
 
 def escape_bibtex(text: str) -> str:
@@ -357,8 +357,10 @@ class BibTeXManager:
         cite_key = generate_cite_key(metadata)
         
         # Identical entry already present (works without any identifier)
-        if self.entries.get(cite_key) == metadata_to_bibtex(metadata, cite_key):
-            return cite_key
+        for key, entry in self.entries.items():
+            if key == cite_key or key.startswith(f"{cite_key}_"):
+                if entry == metadata_to_bibtex(metadata, key):
+                    return key
         
         # Handle duplicate keys
         original_key = cite_key
