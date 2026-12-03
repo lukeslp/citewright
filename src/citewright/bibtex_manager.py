@@ -29,9 +29,14 @@ def _block_end(content: str, open_index: int) -> int:
     opener = content[open_index]
     closer = "}" if opener == "{" else ")"
     depth = 0
+    escaped = False
     for i in range(open_index, len(content)):
         char = content[i]
-        if char == "{" or (opener == "(" and char == "("):
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif char == "{" or (opener == "(" and char == "("):
             depth += 1
         elif char == "}" or (opener == "(" and char == ")"):
             depth -= 1
@@ -41,15 +46,23 @@ def _block_end(content: str, open_index: int) -> int:
 
 
 def _field_values(entry: str, field: str) -> List[str]:
-    pattern = rf"\b{field}\s*=\s*[{{\"]\s*([^}}\"]+?)\s*[}}\"]"
-    return [v.strip().lower() for v in re.findall(pattern, entry, re.IGNORECASE)]
+    pattern = rf'\b{field}\s*=\s*(\{{|"([^"]*)")'
+    values = []
+    for match in re.finditer(pattern, entry, re.IGNORECASE):
+        if match.group(1) == "{":
+            value = entry[match.end():_block_end(entry, match.end() - 1) - 1]
+        else:
+            value = match.group(2)
+        values.append(value.strip().lower())
+    return values
 
 
 def generate_cite_key(metadata: PaperMetadata) -> str:
     """
     Generate a BibTeX citation key from metadata.
     
-    Format: author_year_firstword
+    Joins the first author's cleaned last name (or "unknown"), the year if
+    available, and the first cleaned title word outside the stopword list.
     
     Args:
         metadata: Paper metadata.
@@ -88,7 +101,7 @@ def generate_cite_key(metadata: PaperMetadata) -> str:
                 parts.append(clean_word)
                 break
     
-    return "_".join(parts)
+    return "_".join(parts) or "unknown"
 
 
 def escape_bibtex(text: str) -> str:
@@ -106,6 +119,7 @@ def escape_bibtex(text: str) -> str:
     
     # Replace special characters
     replacements = {
+        "\\": r"\textbackslash{}",
         "&": r"\&",
         "%": r"\%",
         "$": r"\$",
@@ -117,10 +131,7 @@ def escape_bibtex(text: str) -> str:
         "^": r"\textasciicircum{}",
     }
     
-    for char, replacement in replacements.items():
-        text = text.replace(char, replacement)
-    
-    return text
+    return "".join(replacements.get(char, char) for char in text)
 
 
 def format_authors_bibtex(authors: List[str]) -> str:
@@ -189,29 +200,29 @@ def metadata_to_bibtex(metadata: PaperMetadata, cite_key: Optional[str] = None) 
     
     # Authors
     if metadata.authors:
-        authors = format_authors_bibtex(metadata.authors)
+        authors = escape_bibtex(format_authors_bibtex(metadata.authors))
         fields.append(f'  author = {{{authors}}}')
     
     # Year
     if metadata.year:
-        fields.append(f'  year = {{{metadata.year}}}')
+        fields.append(f'  year = {{{escape_bibtex(str(metadata.year))}}}')
     
     # DOI
     if metadata.doi:
-        fields.append(f'  doi = {{{metadata.doi}}}')
+        fields.append(f'  doi = {{{escape_bibtex(metadata.doi)}}}')
     
     # arXiv
     if metadata.arxiv_id:
-        fields.append(f'  eprint = {{{metadata.arxiv_id}}}')
+        fields.append(f'  eprint = {{{escape_bibtex(metadata.arxiv_id)}}}')
         fields.append('  archiveprefix = {arXiv}')
     
     # ISBN
     if metadata.isbn:
-        fields.append(f'  isbn = {{{metadata.isbn}}}')
+        fields.append(f'  isbn = {{{escape_bibtex(metadata.isbn)}}}')
     
     # PMID
     if metadata.pmid:
-        fields.append(f'  pmid = {{{metadata.pmid}}}')
+        fields.append(f'  pmid = {{{escape_bibtex(str(metadata.pmid))}}}')
     
     # Venue/Journal
     if metadata.venue:
@@ -223,7 +234,7 @@ def metadata_to_bibtex(metadata: PaperMetadata, cite_key: Optional[str] = None) 
     
     # URL
     if metadata.url:
-        fields.append(f'  url = {{{metadata.url}}}')
+        fields.append(f'  url = {{{escape_bibtex(metadata.url)}}}')
     
     # Abstract
     if metadata.abstract:
@@ -324,7 +335,7 @@ class BibTeXManager:
                     values = [re.sub(r"v\d+$", "", v) for v in values]
                 elif field == "isbn":
                     values = [re.sub(r"[-\s]", "", v) for v in values]
-                if wanted in values:
+                if wanted in values or escape_bibtex(wanted) in values:
                     return key
         return None
     
@@ -347,8 +358,10 @@ class BibTeXManager:
         cite_key = generate_cite_key(metadata)
         
         # Identical entry already present (works without any identifier)
-        if self.entries.get(cite_key) == metadata_to_bibtex(metadata, cite_key):
-            return cite_key
+        for key, entry in self.entries.items():
+            if key == cite_key or key.startswith(f"{cite_key}_"):
+                if entry == metadata_to_bibtex(metadata, key):
+                    return key
         
         # Handle duplicate keys
         original_key = cite_key

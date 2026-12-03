@@ -193,7 +193,7 @@ class SemanticScholarClient(BaseClient):
     
     def get_by_doi(self, doi: str) -> Optional[PaperMetadata]:
         """Get paper by DOI."""
-        return self._get_paper(doi)
+        return self._get_paper(quote(doi, safe="/"))
     
     def get_by_arxiv_id(self, arxiv_id: str) -> Optional[PaperMetadata]:
         """Get paper by arXiv ID."""

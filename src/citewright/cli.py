@@ -14,12 +14,13 @@ from rich.console import Console
 from rich.table import Table
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.panel import Panel
+from rich.text import Text
 
 from . import __version__
 from .pdf_renamer import PDFRenamer
 from .media_renamer import MediaRenamer
 from .bibtex_manager import BibTeXManager
-from .utils.config import get_config, CONFIG_FILE
+from .utils.config import get_config, update_config, CONFIG_FILE
 
 console = Console()
 
@@ -98,14 +99,17 @@ def pdf(
         try:
             bibtex_manager = BibTeXManager(Path(bibtex))
         except RuntimeError as e:
-            console.print(f"[red]{e}[/red]")
+            console.print(Text(str(e), style="red"))
             raise SystemExit(1)
     
     console.print(Panel.fit(
-        f"[bold blue]CiteWright PDF Renamer[/bold blue]\n"
-        f"Target: {target}\n"
-        f"Mode: {'[yellow]DRY RUN[/yellow]' if actual_dry_run else '[green]EXECUTE[/green]'}\n"
-        f"LLM: {'[green]Enabled[/green]' if ai else '[dim]Disabled[/dim]'}",
+        Text.assemble(
+            ("CiteWright PDF Renamer", "bold blue"),
+            f"\nTarget: {target}\nMode: ",
+            ("DRY RUN", "yellow") if actual_dry_run else ("EXECUTE", "green"),
+            "\nLLM: ",
+            ("Enabled", "green") if renamer.config.ai_enabled else ("Disabled", "dim"),
+        ),
         title="Configuration"
     ))
     
@@ -138,7 +142,7 @@ def pdf(
     success_count = 0
     for op in operations:
         if op.error:
-            status = f"[red]error: {op.error}[/red]"
+            status = Text(f"error: {op.error}", style="red")
         elif op.new_path == op.original_path:
             status = "[dim]unchanged[/dim]"
         elif actual_dry_run:
@@ -149,9 +153,9 @@ def pdf(
             success_count += 1
         
         table.add_row(
-            op.original_path.name,
-            op.new_path.name,
-            op.strategy,
+            Text(op.original_path.name),
+            Text(op.new_path.name),
+            Text(op.strategy),
             status,
         )
         
@@ -164,7 +168,7 @@ def pdf(
     # Save BibTeX
     if bibtex_manager:
         bibtex_manager.save()
-        console.print(f"\n[green]BibTeX saved to: {bibtex}[/green]")
+        console.print(Text(f"\nBibTeX saved to: {bibtex}", style="green"))
     
     # Summary
     console.print(f"\n[bold]Summary:[/bold] {success_count}/{len(operations)} files processed")
@@ -210,12 +214,16 @@ def media(
         config.ai_enabled = True
     
     renamer = MediaRenamer()
+    use_ai = renamer.config.ai_enabled
     
     console.print(Panel.fit(
-        f"[bold blue]CiteWright Media Renamer[/bold blue]\n"
-        f"Target: {target}\n"
-        f"Mode: {'[yellow]DRY RUN[/yellow]' if actual_dry_run else '[green]EXECUTE[/green]'}\n"
-        f"Vision model: {'[green]Enabled[/green]' if ai else '[dim]Disabled[/dim]'}",
+        Text.assemble(
+            ("CiteWright Media Renamer", "bold blue"),
+            f"\nTarget: {target}\nMode: ",
+            ("DRY RUN", "yellow") if actual_dry_run else ("EXECUTE", "green"),
+            "\nVision model: ",
+            ("Enabled", "green") if use_ai else ("Disabled", "dim"),
+        ),
         title="Configuration"
     ))
     
@@ -227,14 +235,14 @@ def media(
     ) as progress:
         if target.is_file():
             task = progress.add_task("Processing file...", total=1)
-            operations = [renamer.process_file(target, use_ai=ai, dry_run=actual_dry_run)]
+            operations = [renamer.process_file(target, use_ai=use_ai, dry_run=actual_dry_run)]
             progress.update(task, completed=1)
         else:
             task = progress.add_task("Scanning directory...", total=None)
             operations = renamer.process_directory(
                 target,
                 recursive=recursive,
-                use_ai=ai,
+                use_ai=use_ai,
                 dry_run=actual_dry_run,
             )
             progress.update(task, completed=len(operations))
@@ -248,7 +256,7 @@ def media(
     
     for op in operations:
         if op.error:
-            status = f"[red]error: {op.error}[/red]"
+            status = Text(f"error: {op.error}", style="red")
         elif op.new_path == op.original_path:
             status = "[dim]unchanged[/dim]"
         elif actual_dry_run:
@@ -257,9 +265,9 @@ def media(
             status = "[green]renamed[/green]"
         
         table.add_row(
-            op.original_path.name,
-            op.new_path.name,
-            op.method,
+            Text(op.original_path.name),
+            Text(op.new_path.name),
+            Text(op.method),
             status,
         )
     
@@ -297,10 +305,11 @@ def undo(ctx: click.Context) -> None:
     if total > 0:
         console.print(f"[green]Successfully undid {total} rename operations.[/green]")
     for op in skipped:
-        console.print(
-            f"[yellow]Left as {op.new_path.name}: could not restore {op.original_path} "
-            f"(the old name is taken or the file moved).[/yellow]"
-        )
+        reason = op.error or "the old name is taken or the file moved"
+        console.print(Text(
+            f"Left as {op.new_path.name}: could not restore {op.original_path} ({reason}).",
+            style="yellow",
+        ))
     if total == 0 and not skipped:
         console.print("[yellow]No operations to undo.[/yellow]")
 
@@ -309,7 +318,7 @@ def undo(ctx: click.Context) -> None:
 @click.option("--show", is_flag=True, help="Show current configuration")
 @click.option("--ai-provider", type=click.Choice(["ollama", "openai", "anthropic", "gemini"]), help="Set LLM provider")
 @click.option("--ai-enabled/--ai-disabled", default=None, help="Enable/disable LLM features")
-@click.option("--max-title-words", type=int, help="Maximum words in title for filename")
+@click.option("--max-title-words", type=click.IntRange(min=1), help="Maximum words in title for filename")
 @click.option("--unpaywall-email", type=str, help="Email for Unpaywall API")
 @click.pass_context
 def config(
@@ -330,40 +339,32 @@ def config(
         citewright config --ai-enabled
         citewright config --max-title-words 5
     """
-    cfg = get_config()
-    
-    # Apply changes
-    changed = False
-    if ai_provider is not None:
-        cfg.ai_provider = ai_provider
-        changed = True
-    if ai_enabled is not None:
-        cfg.ai_enabled = ai_enabled
-        changed = True
-    if max_title_words is not None:
-        cfg.max_title_words = max_title_words
-        changed = True
-    if unpaywall_email is not None:
-        cfg.unpaywall_email = unpaywall_email
-        changed = True
-    
-    if changed:
-        cfg.save()
+    options = {
+        "ai_provider": ai_provider,
+        "ai_enabled": ai_enabled,
+        "max_title_words": max_title_words,
+        "unpaywall_email": unpaywall_email,
+    }
+    changes = {key: value for key, value in options.items() if value is not None}
+    if changes:
+        cfg = update_config(**changes)
         console.print("[green]Configuration saved.[/green]")
+    else:
+        cfg = get_config()
     
-    if show or not changed:
+    if show or not changes:
         table = Table(title="CiteWright Configuration")
         table.add_column("Setting", style="cyan")
         table.add_column("Value", style="green")
         
-        table.add_row("Config file", str(CONFIG_FILE))
-        table.add_row("LLM Provider", cfg.ai_provider)
-        table.add_row("LLM Enabled", str(cfg.ai_enabled))
-        table.add_row("Max Title Words", str(cfg.max_title_words))
-        table.add_row("Filename Format", cfg.filename_format)
-        table.add_row("Generate BibTeX", str(cfg.generate_bibtex))
-        table.add_row("Unpaywall Email", cfg.unpaywall_email)
-        table.add_row("Log Level", cfg.log_level)
+        table.add_row("Config file", Text(str(CONFIG_FILE)))
+        table.add_row("LLM Provider", Text(cfg.ai_provider))
+        table.add_row("LLM Enabled", Text(str(cfg.ai_enabled)))
+        table.add_row("Max Title Words", Text(str(cfg.max_title_words)))
+        table.add_row("Filename Format", Text(cfg.filename_format))
+        table.add_row("Generate BibTeX", Text(str(cfg.generate_bibtex)))
+        table.add_row("Unpaywall Email", Text(cfg.unpaywall_email))
+        table.add_row("Log Level", Text(cfg.log_level))
         
         console.print(table)
 

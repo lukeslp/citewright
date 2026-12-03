@@ -16,6 +16,7 @@ from .api.clients import PaperMetadata
 from .utils.config import get_config, LOG_DIR
 from .utils.extractors import clean_text_for_filename, extract_author_lastname
 from .utils.fileops import (
+    MAX_FILENAME_BYTES,
     UnsafeFilenameError,
     choose_target,
     find_files,
@@ -48,6 +49,7 @@ class RenameOperation:
     ):
         self.original_path = original_path
         self.new_path = new_path
+        self._undo_paths = original_path, new_path
         self.metadata = metadata
         self.strategy = strategy
         self.dry_run = dry_run
@@ -58,9 +60,10 @@ class RenameOperation:
     
     def to_dict(self) -> Dict:
         """Convert to dictionary for logging."""
+        original_path, new_path = self._undo_paths
         return {
-            "original_path": str(self.original_path),
-            "new_path": str(self.new_path),
+            "original_path": str(original_path),
+            "new_path": str(new_path),
             "metadata": self.metadata.to_dict() if self.metadata else None,
             "strategy": self.strategy,
             "dry_run": self.dry_run,
@@ -77,7 +80,10 @@ class RenameOperation:
             return True
         
         try:
-            safe_rename(self.original_path, self.new_path)
+            original_path = self.original_path.absolute()
+            new_path = self.new_path.absolute()
+            safe_rename(original_path, new_path)
+            self._undo_paths = original_path, new_path
             self.executed = True
             return True
         except Exception as e:
@@ -89,11 +95,17 @@ class RenameOperation:
         """Undo the rename operation. Skips it if the old name is now taken."""
         if not self.executed or self.dry_run:
             return False
+
+        original_path, new_path = self._undo_paths
+        if not original_path.is_absolute() or not new_path.is_absolute():
+            self.error = "relative paths in the undo log, so the original directory is unknown"
+            logger.warning(self.error)
+            return False
         
         try:
-            if not self.new_path.exists():
-                raise FileNotFoundError(f"renamed file is gone: {self.new_path}")
-            safe_rename(self.new_path, self.original_path)
+            if not new_path.exists():
+                raise FileNotFoundError(f"renamed file is gone: {new_path}")
+            safe_rename(new_path, original_path)
             self.executed = False
             return True
         except Exception as e:
@@ -158,7 +170,9 @@ class PDFRenamer:
         """
         Generate a standardized filename from metadata.
         
-        Format: author_year_title_keywords.pdf
+        Joins the first author's last name, the year, and the shortened title
+        with underscores, omitting unavailable parts. Falls back to the cleaned
+        original stem if needed. Uses the lowercase extension or .pdf.
         
         Args:
             metadata: Paper metadata.
@@ -178,7 +192,9 @@ class PDFRenamer:
         if metadata.authors:
             author = extract_author_lastname(metadata.authors[0])
             if author:
-                parts.append(clean_text_for_filename(author, max_words=1))
+                author = clean_text_for_filename(author, max_words=1)
+            if author:
+                parts.append(author)
         
         # Year (already normalized to a plain int by PaperMetadata)
         if metadata.year:
@@ -195,7 +211,8 @@ class PDFRenamer:
         
         # Fallback if we have nothing
         if not parts:
-            parts.append(clean_text_for_filename(original_path.stem, max_words=5))
+            stem = original_path.stem.replace("_", " ")
+            parts.append(clean_text_for_filename(stem, max_words=5))
         
         # Join parts and add extension
         filename = "_".join(parts)
@@ -208,9 +225,15 @@ class PDFRenamer:
         extension = original_path.suffix.lower()
         if not extension:
             extension = ".pdf"
-        
+
+        # The cleaned stem is ASCII. Truncate from the end, where the title is.
+        stem_budget = max(0, MAX_FILENAME_BYTES - len(extension.encode("utf-8")))
+        filename = filename[:stem_budget].rstrip("_")
+        if re.fullmatch(r"con|prn|aux|nul|com[1-9]|lpt[1-9]", filename):
+            filename += "_"
+
         result = f"{filename}{extension}"
-        if not filename or not is_safe_filename(result):
+        if not filename or len(filename) > stem_budget or not is_safe_filename(result):
             raise UnsafeFilenameError(f"no usable filename for {original_path.name}")
         return result
     
@@ -249,6 +272,7 @@ class PDFRenamer:
         try:
             new_filename = self.generate_filename(result.metadata, pdf_path)
             desired = target_in_same_folder(pdf_path, new_filename)
+            new_path = choose_target(desired, pdf_path, self._reserved)
         except UnsafeFilenameError as e:
             logger.error(f"Skipping {pdf_path.name}: {e}")
             skipped = RenameOperation(
@@ -261,8 +285,6 @@ class PDFRenamer:
             )
             skipped.error = str(e)
             return skipped
-        new_path = choose_target(desired, pdf_path, self._reserved)
-        
         # Skip if filename unchanged
         if new_path == pdf_path:
             logger.info(f"Filename unchanged: {pdf_path.name}")
@@ -360,6 +382,8 @@ class PDFRenamer:
             else:
                 self.undo_skipped.append(operation)
         
+        skipped = set(self.undo_skipped)
+        self.operations = [op for op in self.operations if op not in skipped]
         self._save_log()
         return undone
     
