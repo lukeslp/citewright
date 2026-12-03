@@ -210,12 +210,13 @@ def media(
         config.ai_enabled = True
     
     renamer = MediaRenamer()
+    use_ai = renamer.config.ai_enabled
     
     console.print(Panel.fit(
         f"[bold blue]CiteWright Media Renamer[/bold blue]\n"
         f"Target: {target}\n"
         f"Mode: {'[yellow]DRY RUN[/yellow]' if actual_dry_run else '[green]EXECUTE[/green]'}\n"
-        f"Vision model: {'[green]Enabled[/green]' if ai else '[dim]Disabled[/dim]'}",
+        f"Vision model: {'[green]Enabled[/green]' if use_ai else '[dim]Disabled[/dim]'}",
         title="Configuration"
     ))
     
@@ -227,14 +228,14 @@ def media(
     ) as progress:
         if target.is_file():
             task = progress.add_task("Processing file...", total=1)
-            operations = [renamer.process_file(target, use_ai=ai, dry_run=actual_dry_run)]
+            operations = [renamer.process_file(target, use_ai=use_ai, dry_run=actual_dry_run)]
             progress.update(task, completed=1)
         else:
             task = progress.add_task("Scanning directory...", total=None)
             operations = renamer.process_directory(
                 target,
                 recursive=recursive,
-                use_ai=ai,
+                use_ai=use_ai,
                 dry_run=actual_dry_run,
             )
             progress.update(task, completed=len(operations))
