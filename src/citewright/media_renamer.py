@@ -484,5 +484,7 @@ class MediaRenamer:
             else:
                 self.undo_skipped.append(operation)
         
+        skipped = set(self.undo_skipped)
+        self.operations = [op for op in self.operations if op not in skipped]
         self._save_log()
         return undone
