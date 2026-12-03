@@ -93,6 +93,9 @@ PMID_PATTERNS = [
 ]
 
 YEAR_PATTERN = r'\b(19\d{2}|20[0-3]\d)\b'
+PDF_DATE_PATTERN = re.compile(
+    r"(?:D:)?([0-9]{4})(?:[0-9]{2}){0,5}(?:Z|[+-][0-9]{2}(?:'?[0-9]{2})?'?)?"
+)
 
 # Embedded PDF titles that are really leftovers from the authoring tool
 JUNK_TITLE_PATTERN = re.compile(
@@ -254,7 +257,9 @@ def extract_pdf_metadata(pdf_path: Path) -> ExtractedMetadata:
         for field in ["creationDate", "modDate", "subject"]:
             field_value = pdf_meta.get(field, "")
             if field_value:
-                year = extract_year(field_value)
+                match = PDF_DATE_PATTERN.fullmatch(field_value.strip()) if field != "subject" else None
+                year = normalize_year(match.group(1)) if match else None
+                year = year or extract_year(field_value)
                 if year:
                     metadata.year = year
                     break
