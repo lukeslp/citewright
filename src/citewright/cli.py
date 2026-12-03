@@ -99,14 +99,17 @@ def pdf(
         try:
             bibtex_manager = BibTeXManager(Path(bibtex))
         except RuntimeError as e:
-            console.print(f"[red]{e}[/red]")
+            console.print(Text(str(e), style="red"))
             raise SystemExit(1)
     
     console.print(Panel.fit(
-        f"[bold blue]CiteWright PDF Renamer[/bold blue]\n"
-        f"Target: {target}\n"
-        f"Mode: {'[yellow]DRY RUN[/yellow]' if actual_dry_run else '[green]EXECUTE[/green]'}\n"
-        f"LLM: {'[green]Enabled[/green]' if ai else '[dim]Disabled[/dim]'}",
+        Text.assemble(
+            ("CiteWright PDF Renamer", "bold blue"),
+            f"\nTarget: {target}\nMode: ",
+            ("DRY RUN", "yellow") if actual_dry_run else ("EXECUTE", "green"),
+            "\nLLM: ",
+            ("Enabled", "green") if renamer.config.ai_enabled else ("Disabled", "dim"),
+        ),
         title="Configuration"
     ))
     
@@ -139,7 +142,7 @@ def pdf(
     success_count = 0
     for op in operations:
         if op.error:
-            status = f"[red]error: {op.error}[/red]"
+            status = Text(f"error: {op.error}", style="red")
         elif op.new_path == op.original_path:
             status = "[dim]unchanged[/dim]"
         elif actual_dry_run:
@@ -150,9 +153,9 @@ def pdf(
             success_count += 1
         
         table.add_row(
-            op.original_path.name,
-            op.new_path.name,
-            op.strategy,
+            Text(op.original_path.name),
+            Text(op.new_path.name),
+            Text(op.strategy),
             status,
         )
         
@@ -165,7 +168,7 @@ def pdf(
     # Save BibTeX
     if bibtex_manager:
         bibtex_manager.save()
-        console.print(f"\n[green]BibTeX saved to: {bibtex}[/green]")
+        console.print(Text(f"\nBibTeX saved to: {bibtex}", style="green"))
     
     # Summary
     console.print(f"\n[bold]Summary:[/bold] {success_count}/{len(operations)} files processed")
@@ -214,10 +217,13 @@ def media(
     use_ai = renamer.config.ai_enabled
     
     console.print(Panel.fit(
-        f"[bold blue]CiteWright Media Renamer[/bold blue]\n"
-        f"Target: {target}\n"
-        f"Mode: {'[yellow]DRY RUN[/yellow]' if actual_dry_run else '[green]EXECUTE[/green]'}\n"
-        f"Vision model: {'[green]Enabled[/green]' if use_ai else '[dim]Disabled[/dim]'}",
+        Text.assemble(
+            ("CiteWright Media Renamer", "bold blue"),
+            f"\nTarget: {target}\nMode: ",
+            ("DRY RUN", "yellow") if actual_dry_run else ("EXECUTE", "green"),
+            "\nVision model: ",
+            ("Enabled", "green") if use_ai else ("Disabled", "dim"),
+        ),
         title="Configuration"
     ))
     
@@ -250,7 +256,7 @@ def media(
     
     for op in operations:
         if op.error:
-            status = f"[red]error: {op.error}[/red]"
+            status = Text(f"error: {op.error}", style="red")
         elif op.new_path == op.original_path:
             status = "[dim]unchanged[/dim]"
         elif actual_dry_run:
@@ -259,9 +265,9 @@ def media(
             status = "[green]renamed[/green]"
         
         table.add_row(
-            op.original_path.name,
-            op.new_path.name,
-            op.method,
+            Text(op.original_path.name),
+            Text(op.new_path.name),
+            Text(op.method),
             status,
         )
     
@@ -351,14 +357,14 @@ def config(
         table.add_column("Setting", style="cyan")
         table.add_column("Value", style="green")
         
-        table.add_row("Config file", str(CONFIG_FILE))
-        table.add_row("LLM Provider", cfg.ai_provider)
-        table.add_row("LLM Enabled", str(cfg.ai_enabled))
-        table.add_row("Max Title Words", str(cfg.max_title_words))
-        table.add_row("Filename Format", cfg.filename_format)
-        table.add_row("Generate BibTeX", str(cfg.generate_bibtex))
-        table.add_row("Unpaywall Email", cfg.unpaywall_email)
-        table.add_row("Log Level", cfg.log_level)
+        table.add_row("Config file", Text(str(CONFIG_FILE)))
+        table.add_row("LLM Provider", Text(cfg.ai_provider))
+        table.add_row("LLM Enabled", Text(str(cfg.ai_enabled)))
+        table.add_row("Max Title Words", Text(str(cfg.max_title_words)))
+        table.add_row("Filename Format", Text(cfg.filename_format))
+        table.add_row("Generate BibTeX", Text(str(cfg.generate_bibtex)))
+        table.add_row("Unpaywall Email", Text(cfg.unpaywall_email))
+        table.add_row("Log Level", Text(cfg.log_level))
         
         console.print(table)
 
