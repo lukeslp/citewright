@@ -170,7 +170,9 @@ class PDFRenamer:
         """
         Generate a standardized filename from metadata.
         
-        Format: author_year_title_keywords.pdf
+        Joins the first author's last name, the year, and the shortened title
+        with underscores, omitting unavailable parts. Falls back to the cleaned
+        original stem if needed. Uses the lowercase extension or .pdf.
         
         Args:
             metadata: Paper metadata.

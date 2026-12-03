@@ -61,7 +61,8 @@ def generate_cite_key(metadata: PaperMetadata) -> str:
     """
     Generate a BibTeX citation key from metadata.
     
-    Format: author_year_firstword
+    Joins the first author's cleaned last name (or "unknown"), the year if
+    available, and the first cleaned title word outside the stopword list.
     
     Args:
         metadata: Paper metadata.
