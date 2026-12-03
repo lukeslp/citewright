@@ -402,7 +402,7 @@ def sources(ctx: click.Context) -> None:
     ai_table.add_column("Status")
     
     ai_providers = [
-        ("Ollama", "N/A (local)", "[green]Available[/green]" if True else "[red]Not running[/red]"),
+        ("Ollama", "N/A (local)", "[dim]Unchecked[/dim]"),
         ("OpenAI", "OPENAI_API_KEY", "[green]Configured[/green]" if os.getenv("OPENAI_API_KEY") else "[dim]Not configured[/dim]"),
         ("Anthropic", "ANTHROPIC_API_KEY", "[green]Configured[/green]" if os.getenv("ANTHROPIC_API_KEY") else "[dim]Not configured[/dim]"),
         ("Google Gemini", "GEMINI_API_KEY", "[green]Configured[/green]" if os.getenv("GEMINI_API_KEY") else "[dim]Not configured[/dim]"),
