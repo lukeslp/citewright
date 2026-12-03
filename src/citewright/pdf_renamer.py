@@ -16,6 +16,7 @@ from .api.clients import PaperMetadata
 from .utils.config import get_config, LOG_DIR
 from .utils.extractors import clean_text_for_filename, extract_author_lastname
 from .utils.fileops import (
+    MAX_FILENAME_BYTES,
     UnsafeFilenameError,
     choose_target,
     find_files,
@@ -178,7 +179,9 @@ class PDFRenamer:
         if metadata.authors:
             author = extract_author_lastname(metadata.authors[0])
             if author:
-                parts.append(clean_text_for_filename(author, max_words=1))
+                author = clean_text_for_filename(author, max_words=1)
+            if author:
+                parts.append(author)
         
         # Year (already normalized to a plain int by PaperMetadata)
         if metadata.year:
@@ -195,7 +198,8 @@ class PDFRenamer:
         
         # Fallback if we have nothing
         if not parts:
-            parts.append(clean_text_for_filename(original_path.stem, max_words=5))
+            stem = original_path.stem.replace("_", " ")
+            parts.append(clean_text_for_filename(stem, max_words=5))
         
         # Join parts and add extension
         filename = "_".join(parts)
@@ -208,9 +212,15 @@ class PDFRenamer:
         extension = original_path.suffix.lower()
         if not extension:
             extension = ".pdf"
-        
+
+        # The cleaned stem is ASCII. Truncate from the end, where the title is.
+        stem_budget = max(0, MAX_FILENAME_BYTES - len(extension.encode("utf-8")))
+        filename = filename[:stem_budget].rstrip("_")
+        if re.fullmatch(r"con|prn|aux|nul|com[1-9]|lpt[1-9]", filename):
+            filename += "_"
+
         result = f"{filename}{extension}"
-        if not filename or not is_safe_filename(result):
+        if not filename or len(filename) > stem_budget or not is_safe_filename(result):
             raise UnsafeFilenameError(f"no usable filename for {original_path.name}")
         return result
     
@@ -249,6 +259,7 @@ class PDFRenamer:
         try:
             new_filename = self.generate_filename(result.metadata, pdf_path)
             desired = target_in_same_folder(pdf_path, new_filename)
+            new_path = choose_target(desired, pdf_path, self._reserved)
         except UnsafeFilenameError as e:
             logger.error(f"Skipping {pdf_path.name}: {e}")
             skipped = RenameOperation(
@@ -261,8 +272,6 @@ class PDFRenamer:
             )
             skipped.error = str(e)
             return skipped
-        new_path = choose_target(desired, pdf_path, self._reserved)
-        
         # Skip if filename unchanged
         if new_path == pdf_path:
             logger.info(f"Filename unchanged: {pdf_path.name}")

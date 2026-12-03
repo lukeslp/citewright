@@ -12,6 +12,7 @@ from typing import Iterable, List, Set
 
 # Characters that must never appear in a generated filename
 _FORBIDDEN = {"/", "\\", "\0"} | {sep for sep in (os.sep, os.altsep) if sep}
+MAX_FILENAME_BYTES = 255
 
 
 class UnsafeFilenameError(ValueError):
@@ -70,7 +71,12 @@ def choose_target(desired: Path, original: Path, reserved: Set[str]) -> Path:
     candidate = desired
     counter = 1
     while _is_taken(candidate, original, reserved):
-        candidate = desired.with_name(f"{desired.stem}_{counter}{desired.suffix}")
+        suffix = f"_{counter}{desired.suffix}"
+        stem_budget = MAX_FILENAME_BYTES - len(suffix.encode("utf-8"))
+        if stem_budget < 1:
+            raise UnsafeFilenameError(f"no usable filename for {original.name}")
+        stem = desired.stem.encode("utf-8")[:stem_budget].decode("utf-8", errors="ignore")
+        candidate = desired.with_name(f"{stem}{suffix}")
         counter += 1
     return candidate
 
