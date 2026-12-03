@@ -7,6 +7,7 @@ Handles extracting text, DOIs, arXiv IDs, ISBNs, and metadata from PDF files.
 import re
 import unicodedata
 from datetime import date
+from itertools import chain
 from pathlib import Path
 from typing import Any, Optional, List
 from dataclasses import dataclass
@@ -200,8 +201,10 @@ def extract_text_from_docx(file_path: Path, max_chars: int = 5000) -> Optional[s
         doc = Document(file_path)
         text_parts = []
         
-        for para in doc.paragraphs:
-            text_parts.append(para.text)
+        paragraphs = (para.text for para in doc.paragraphs)
+        cells = (cell.text for table in doc.tables for row in table.rows for cell in row.cells)
+        for part in chain(paragraphs, cells):
+            text_parts.append(part)
             if len('\n'.join(text_parts)) >= max_chars:
                 break
         
