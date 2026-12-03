@@ -310,7 +310,7 @@ def undo(ctx: click.Context) -> None:
 @click.option("--show", is_flag=True, help="Show current configuration")
 @click.option("--ai-provider", type=click.Choice(["ollama", "openai", "anthropic", "gemini"]), help="Set LLM provider")
 @click.option("--ai-enabled/--ai-disabled", default=None, help="Enable/disable LLM features")
-@click.option("--max-title-words", type=int, help="Maximum words in title for filename")
+@click.option("--max-title-words", type=click.IntRange(min=1), help="Maximum words in title for filename")
 @click.option("--unpaywall-email", type=str, help="Email for Unpaywall API")
 @click.pass_context
 def config(
