@@ -29,9 +29,14 @@ def _block_end(content: str, open_index: int) -> int:
     opener = content[open_index]
     closer = "}" if opener == "{" else ")"
     depth = 0
+    escaped = False
     for i in range(open_index, len(content)):
         char = content[i]
-        if char == "{" or (opener == "(" and char == "("):
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif char == "{" or (opener == "(" and char == "("):
             depth += 1
         elif char == "}" or (opener == "(" and char == ")"):
             depth -= 1
@@ -41,8 +46,15 @@ def _block_end(content: str, open_index: int) -> int:
 
 
 def _field_values(entry: str, field: str) -> List[str]:
-    pattern = rf"\b{field}\s*=\s*[{{\"]\s*([^}}\"]+?)\s*[}}\"]"
-    return [v.strip().lower() for v in re.findall(pattern, entry, re.IGNORECASE)]
+    pattern = rf'\b{field}\s*=\s*(\{{|"([^"]*)")'
+    values = []
+    for match in re.finditer(pattern, entry, re.IGNORECASE):
+        if match.group(1) == "{":
+            value = entry[match.end():_block_end(entry, match.end() - 1) - 1]
+        else:
+            value = match.group(2)
+        values.append(value.strip().lower())
+    return values
 
 
 def generate_cite_key(metadata: PaperMetadata) -> str:
