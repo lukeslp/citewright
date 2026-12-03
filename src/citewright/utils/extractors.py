@@ -81,9 +81,9 @@ ARXIV_PATTERNS = [
 ]
 
 ISBN_PATTERNS = [
-    r'ISBN[:\s-]*(?:13[:\s-]*)?(\d{3}[-\s]?\d[-\s]?\d{3}[-\s]?\d{5}[-\s]?\d)',
-    r'ISBN[:\s-]*(?:10[:\s-]*)?(\d[-\s]?\d{3}[-\s]?\d{5}[-\s]?[\dX])',
-    r'978[-\s]?\d[-\s]?\d{3}[-\s]?\d{5}[-\s]?\d',
+    r'\bISBN[:\s-]*(?:13[:\s-]*)?(\d(?:[-\s]?\d){12})(?![\dX]|-\d)',
+    r'\bISBN[:\s-]*(?:10[:\s-]*)?(\d(?:[-\s]?\d){8}[-\s]?[\dX])(?![\dX]|-\d)',
+    r'\b(978[-\s]?\d[-\s]?\d{3}[-\s]?\d{5}[-\s]?\d)(?![\dX]|-\d)',
 ]
 
 PMID_PATTERNS = [
@@ -262,6 +262,15 @@ def extract_pdf_metadata(pdf_path: Path) -> ExtractedMetadata:
     return metadata
 
 
+def _valid_isbn(isbn: str) -> bool:
+    if len(isbn) == 10:
+        check = 10 if isbn[-1] == "X" else int(isbn[-1])
+        total = sum(weight * int(digit) for weight, digit in zip(range(10, 1, -1), isbn))
+        return (total + check) % 11 == 0
+    total = sum((1 if index % 2 == 0 else 3) * int(digit) for index, digit in enumerate(isbn))
+    return total % 10 == 0
+
+
 def extract_identifiers(text: str) -> ExtractedIdentifiers:
     """
     Extract all identifiers (DOI, arXiv ID, ISBN, PMID) from text.
@@ -306,13 +315,19 @@ def extract_identifiers(text: str) -> ExtractedIdentifiers:
             break
     
     # Extract ISBN
+    checked_starts = set()
     for pattern in ISBN_PATTERNS:
-        match = re.search(pattern, text, re.IGNORECASE)
-        if match:
-            isbn = match.group(1) if match.lastindex else match.group(0)
+        for match in re.finditer(pattern, text, re.IGNORECASE):
+            # A longer candidate that failed its checksum cannot be retried as a shorter ISBN.
+            if match.start() in checked_starts:
+                continue
+            checked_starts.add(match.start())
             # Normalize ISBN (remove hyphens/spaces)
-            isbn = re.sub(r'[-\s]', '', isbn)
-            identifiers.isbn = isbn
+            isbn = re.sub(r'[-\s]', '', match.group(1)).upper()
+            if _valid_isbn(isbn):
+                identifiers.isbn = isbn
+                break
+        if identifiers.isbn:
             break
     
     # Extract PMID
