@@ -19,7 +19,7 @@ from . import __version__
 from .pdf_renamer import PDFRenamer
 from .media_renamer import MediaRenamer
 from .bibtex_manager import BibTeXManager
-from .utils.config import get_config, CONFIG_FILE
+from .utils.config import get_config, update_config, CONFIG_FILE
 
 console = Console()
 
@@ -331,28 +331,20 @@ def config(
         citewright config --ai-enabled
         citewright config --max-title-words 5
     """
-    cfg = get_config()
-    
-    # Apply changes
-    changed = False
-    if ai_provider is not None:
-        cfg.ai_provider = ai_provider
-        changed = True
-    if ai_enabled is not None:
-        cfg.ai_enabled = ai_enabled
-        changed = True
-    if max_title_words is not None:
-        cfg.max_title_words = max_title_words
-        changed = True
-    if unpaywall_email is not None:
-        cfg.unpaywall_email = unpaywall_email
-        changed = True
-    
-    if changed:
-        cfg.save()
+    options = {
+        "ai_provider": ai_provider,
+        "ai_enabled": ai_enabled,
+        "max_title_words": max_title_words,
+        "unpaywall_email": unpaywall_email,
+    }
+    changes = {key: value for key, value in options.items() if value is not None}
+    if changes:
+        cfg = update_config(**changes)
         console.print("[green]Configuration saved.[/green]")
+    else:
+        cfg = get_config()
     
-    if show or not changed:
+    if show or not changes:
         table = Table(title="CiteWright Configuration")
         table.add_column("Setting", style="cyan")
         table.add_column("Value", style="green")
