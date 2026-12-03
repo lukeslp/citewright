@@ -118,6 +118,7 @@ def escape_bibtex(text: str) -> str:
     
     # Replace special characters
     replacements = {
+        "\\": r"\textbackslash{}",
         "&": r"\&",
         "%": r"\%",
         "$": r"\$",
@@ -129,10 +130,7 @@ def escape_bibtex(text: str) -> str:
         "^": r"\textasciicircum{}",
     }
     
-    for char, replacement in replacements.items():
-        text = text.replace(char, replacement)
-    
-    return text
+    return "".join(replacements.get(char, char) for char in text)
 
 
 def format_authors_bibtex(authors: List[str]) -> str:
@@ -201,29 +199,29 @@ def metadata_to_bibtex(metadata: PaperMetadata, cite_key: Optional[str] = None) 
     
     # Authors
     if metadata.authors:
-        authors = format_authors_bibtex(metadata.authors)
+        authors = escape_bibtex(format_authors_bibtex(metadata.authors))
         fields.append(f'  author = {{{authors}}}')
     
     # Year
     if metadata.year:
-        fields.append(f'  year = {{{metadata.year}}}')
+        fields.append(f'  year = {{{escape_bibtex(str(metadata.year))}}}')
     
     # DOI
     if metadata.doi:
-        fields.append(f'  doi = {{{metadata.doi}}}')
+        fields.append(f'  doi = {{{escape_bibtex(metadata.doi)}}}')
     
     # arXiv
     if metadata.arxiv_id:
-        fields.append(f'  eprint = {{{metadata.arxiv_id}}}')
+        fields.append(f'  eprint = {{{escape_bibtex(metadata.arxiv_id)}}}')
         fields.append('  archiveprefix = {arXiv}')
     
     # ISBN
     if metadata.isbn:
-        fields.append(f'  isbn = {{{metadata.isbn}}}')
+        fields.append(f'  isbn = {{{escape_bibtex(metadata.isbn)}}}')
     
     # PMID
     if metadata.pmid:
-        fields.append(f'  pmid = {{{metadata.pmid}}}')
+        fields.append(f'  pmid = {{{escape_bibtex(str(metadata.pmid))}}}')
     
     # Venue/Journal
     if metadata.venue:
@@ -235,7 +233,7 @@ def metadata_to_bibtex(metadata: PaperMetadata, cite_key: Optional[str] = None) 
     
     # URL
     if metadata.url:
-        fields.append(f'  url = {{{metadata.url}}}')
+        fields.append(f'  url = {{{escape_bibtex(metadata.url)}}}')
     
     # Abstract
     if metadata.abstract:
@@ -336,7 +334,7 @@ class BibTeXManager:
                     values = [re.sub(r"v\d+$", "", v) for v in values]
                 elif field == "isbn":
                     values = [re.sub(r"[-\s]", "", v) for v in values]
-                if wanted in values:
+                if wanted in values or escape_bibtex(wanted) in values:
                     return key
         return None
     
