@@ -36,18 +36,27 @@ def test_bibtex_preserves_special_literals_in_each_field(field):
 def test_all_bibtex_text_fields_escape_special_literals():
     literal = r"Name\$&%#_{}~^X"
     metadata = PaperMetadata(
-        title=literal, authors=[literal], year=2020, doi=literal, arxiv_id=literal,
-        isbn=literal, pmid=literal, venue=literal, url=literal, abstract=literal,
+        title=literal, authors=[literal], year=2020, arxiv_id=literal,
+        isbn=literal, pmid=literal, venue=literal, abstract=literal,
         keywords=[literal],
     )
 
     fields = parse_generated_bibtex(metadata_to_bibtex(metadata, "paper"))["paper"]
     expected = dict.fromkeys(
-        ("title", "author", "doi", "eprint", "isbn", "pmid", "journal", "url", "abstract", "keywords"),
+        ("title", "author", "eprint", "isbn", "pmid", "journal", "abstract", "keywords"),
         literal,
     )
     expected.update(year="2020", archiveprefix="arXiv")
     assert {field: decode_latex_text(value) for field, value in fields.items()} == expected
+
+
+def test_doi_and_url_are_written_verbatim():
+    doi = "10.1000/abc_def%20(x)"
+    url = "https://example.org/~user/a_b?x=1%20y&z=#frag"
+    entry = metadata_to_bibtex(PaperMetadata(title="Paper", doi=doi, url=url), "paper")
+
+    assert f"  doi = {{{doi}}},\n" in entry
+    assert f"  url = {{{url}}}\n" in entry
 
 
 def test_conference_booktitle_escapes_special_literals():

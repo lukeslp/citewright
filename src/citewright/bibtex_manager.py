@@ -207,9 +207,9 @@ def metadata_to_bibtex(metadata: PaperMetadata, cite_key: Optional[str] = None) 
     if metadata.year:
         fields.append(f'  year = {{{escape_bibtex(str(metadata.year))}}}')
     
-    # DOI
+    # DOI and URL are verbatim fields in biblatex, so they are written as-is
     if metadata.doi:
-        fields.append(f'  doi = {{{escape_bibtex(metadata.doi)}}}')
+        fields.append(f'  doi = {{{metadata.doi}}}')
     
     # arXiv
     if metadata.arxiv_id:
@@ -234,7 +234,7 @@ def metadata_to_bibtex(metadata: PaperMetadata, cite_key: Optional[str] = None) 
     
     # URL
     if metadata.url:
-        fields.append(f'  url = {{{escape_bibtex(metadata.url)}}}')
+        fields.append(f'  url = {{{metadata.url}}}')
     
     # Abstract
     if metadata.abstract:
