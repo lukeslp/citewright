@@ -50,6 +50,22 @@ AI_PROVIDERS = {
 }
 
 
+def _load_config_data() -> Dict[str, Any]:
+    if CONFIG_FILE.exists():
+        try:
+            with open(CONFIG_FILE, "r") as f:
+                return json.load(f)
+        except (json.JSONDecodeError, IOError):
+            pass
+    return {}
+
+
+def _save_config_data(config_data: Dict[str, Any]) -> None:
+    CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with open(CONFIG_FILE, "w") as f:
+        json.dump(config_data, f, indent=2)
+
+
 @dataclass
 class Config:
     """Application configuration."""
@@ -84,15 +100,7 @@ class Config:
     @classmethod
     def load(cls) -> "Config":
         """Load configuration from file and environment variables."""
-        config_data = {}
-        
-        # Load from file if exists
-        if CONFIG_FILE.exists():
-            try:
-                with open(CONFIG_FILE, "r") as f:
-                    config_data = json.load(f)
-            except (json.JSONDecodeError, IOError):
-                pass
+        config_data = _load_config_data()
         
         # Override with environment variables
         env_mappings = {
@@ -129,9 +137,7 @@ class Config:
             "log_level": self.log_level,
         }
         
-        CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-        with open(CONFIG_FILE, "w") as f:
-            json.dump(config_data, f, indent=2)
+        _save_config_data(config_data)
     
     def get_ai_config(self, vision: bool = False) -> Dict[str, Any]:
         """Get LLM provider configuration.
@@ -182,3 +188,11 @@ def reload_config() -> Config:
     global _config
     _config = Config.load()
     return _config
+
+
+def update_config(**changes: Any) -> Config:
+    """Persist explicit changes and reload the effective configuration."""
+    config_data = _load_config_data()
+    config_data.update(changes)
+    _save_config_data(config_data)
+    return reload_config()

@@ -7,6 +7,7 @@ Handles extracting text, DOIs, arXiv IDs, ISBNs, and metadata from PDF files.
 import re
 import unicodedata
 from datetime import date
+from itertools import chain
 from pathlib import Path
 from typing import Any, Optional, List
 from dataclasses import dataclass
@@ -81,9 +82,9 @@ ARXIV_PATTERNS = [
 ]
 
 ISBN_PATTERNS = [
-    r'ISBN[:\s-]*(?:13[:\s-]*)?(\d{3}[-\s]?\d[-\s]?\d{3}[-\s]?\d{5}[-\s]?\d)',
-    r'ISBN[:\s-]*(?:10[:\s-]*)?(\d[-\s]?\d{3}[-\s]?\d{5}[-\s]?[\dX])',
-    r'978[-\s]?\d[-\s]?\d{3}[-\s]?\d{5}[-\s]?\d',
+    r'\bISBN[:\s-]*(?:13[:\s-]*)?(\d(?:[-\s]?\d){12})(?![\dX]|-\d)',
+    r'\bISBN[:\s-]*(?:10[:\s-]*)?(\d(?:[-\s]?\d){8}[-\s]?[\dX])(?![\dX]|-\d)',
+    r'\b(978[-\s]?\d[-\s]?\d{3}[-\s]?\d{5}[-\s]?\d)(?![\dX]|-\d)',
 ]
 
 PMID_PATTERNS = [
@@ -92,6 +93,9 @@ PMID_PATTERNS = [
 ]
 
 YEAR_PATTERN = r'\b(19\d{2}|20[0-3]\d)\b'
+PDF_DATE_PATTERN = re.compile(
+    r"(?:D:)?([0-9]{4})(?:[0-9]{2}){0,5}(?:Z|[+-][0-9]{2}(?:'?[0-9]{2})?'?)?"
+)
 
 # Embedded PDF titles that are really leftovers from the authoring tool
 JUNK_TITLE_PATTERN = re.compile(
@@ -200,8 +204,10 @@ def extract_text_from_docx(file_path: Path, max_chars: int = 5000) -> Optional[s
         doc = Document(file_path)
         text_parts = []
         
-        for para in doc.paragraphs:
-            text_parts.append(para.text)
+        paragraphs = (para.text for para in doc.paragraphs)
+        cells = (cell.text for table in doc.tables for row in table.rows for cell in row.cells)
+        for part in chain(paragraphs, cells):
+            text_parts.append(part)
             if len('\n'.join(text_parts)) >= max_chars:
                 break
         
@@ -251,7 +257,9 @@ def extract_pdf_metadata(pdf_path: Path) -> ExtractedMetadata:
         for field in ["creationDate", "modDate", "subject"]:
             field_value = pdf_meta.get(field, "")
             if field_value:
-                year = extract_year(field_value)
+                match = PDF_DATE_PATTERN.fullmatch(field_value.strip()) if field != "subject" else None
+                year = normalize_year(match.group(1)) if match else None
+                year = year or extract_year(field_value)
                 if year:
                     metadata.year = year
                     break
@@ -260,6 +268,15 @@ def extract_pdf_metadata(pdf_path: Path) -> ExtractedMetadata:
         pass
     
     return metadata
+
+
+def _valid_isbn(isbn: str) -> bool:
+    if len(isbn) == 10:
+        check = 10 if isbn[-1] == "X" else int(isbn[-1])
+        total = sum(weight * int(digit) for weight, digit in zip(range(10, 1, -1), isbn))
+        return (total + check) % 11 == 0
+    total = sum((1 if index % 2 == 0 else 3) * int(digit) for index, digit in enumerate(isbn))
+    return total % 10 == 0
 
 
 def extract_identifiers(text: str) -> ExtractedIdentifiers:
@@ -279,8 +296,22 @@ def extract_identifiers(text: str) -> ExtractedIdentifiers:
         match = re.search(pattern, text, re.IGNORECASE)
         if match:
             doi = match.group(1)
-            # Clean trailing punctuation
-            doi = re.sub(r'[,;.\s\]>"\')]+$', '', doi)
+            # Strip sentence punctuation and retain closing parentheses that belong to the DOI.
+            punctuation = ',;.\t\r\n ]>"\''
+            doi = doi.rstrip(punctuation)
+            if doi.endswith(")"):
+                depth = 0
+                unmatched = set()
+                for index, char in enumerate(doi):
+                    if char == "(":
+                        depth += 1
+                    elif char == ")":
+                        if depth:
+                            depth -= 1
+                        else:
+                            unmatched.add(index)
+                while len(doi) - 1 in unmatched:
+                    doi = doi[:-1].rstrip(punctuation)
             identifiers.doi = doi
             break
     
@@ -292,13 +323,19 @@ def extract_identifiers(text: str) -> ExtractedIdentifiers:
             break
     
     # Extract ISBN
+    checked_starts = set()
     for pattern in ISBN_PATTERNS:
-        match = re.search(pattern, text, re.IGNORECASE)
-        if match:
-            isbn = match.group(1) if match.lastindex else match.group(0)
+        for match in re.finditer(pattern, text, re.IGNORECASE):
+            # A longer candidate that failed its checksum cannot be retried as a shorter ISBN.
+            if match.start() in checked_starts:
+                continue
+            checked_starts.add(match.start())
             # Normalize ISBN (remove hyphens/spaces)
-            isbn = re.sub(r'[-\s]', '', isbn)
-            identifiers.isbn = isbn
+            isbn = re.sub(r'[-\s]', '', match.group(1)).upper()
+            if _valid_isbn(isbn):
+                identifiers.isbn = isbn
+                break
+        if identifiers.isbn:
             break
     
     # Extract PMID
