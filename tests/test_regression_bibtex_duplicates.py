@@ -84,3 +84,21 @@ def test_duplicate_identifiers_work_in_existing_bibtex(tmp_path, field, value):
     manager = BibTeXManager(bib)
     assert manager.add(PaperMetadata(title="New Title", **{field: value})) == "existing"
     assert len(manager) == 1
+
+
+@pytest.mark.parametrize("title", [
+    "{A title containing doi = {10.1234/nested}}",
+    '"A title containing doi = {10.1234/nested}"',
+    'prefix # "A title containing doi = {10.1234/nested}"',
+])
+def test_identifier_text_inside_title_is_not_a_duplicate(tmp_path, title):
+    bib = tmp_path / "papers.bib"
+    entry = f'@article{{existing, title = {title}, DOI = "10.1234/real"}}'
+    bib.write_text(entry)
+
+    manager = BibTeXManager(bib)
+    assert manager.add(PaperMetadata(title="Real Paper", doi="10.1234/real")) == "existing"
+    added = manager.add(PaperMetadata(title="Another Paper", doi="10.1234/nested"))
+    assert added != "existing"
+    assert len(manager) == 2
+    assert manager.get("existing") == entry

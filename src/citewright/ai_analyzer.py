@@ -264,15 +264,24 @@ class AIAnalyzer:
         # Read and encode image
         import base64
         
+        suffix = image_path.suffix.lower()
         try:
-            with open(image_path, "rb") as f:
-                image_data = base64.b64encode(f.read()).decode("utf-8")
+            if suffix == ".bmp":
+                from io import BytesIO
+                from PIL import Image
+
+                with Image.open(image_path) as image, BytesIO() as buffer:
+                    image.save(buffer, format="PNG")
+                    image_data = base64.b64encode(buffer.getvalue()).decode("utf-8")
+                suffix = ".png"
+            else:
+                with open(image_path, "rb") as f:
+                    image_data = base64.b64encode(f.read()).decode("utf-8")
         except Exception as e:
             logger.error(f"Failed to read image: {e}")
             return None
         
         # Determine MIME type
-        suffix = image_path.suffix.lower()
         mime_types = {
             ".jpg": "image/jpeg",
             ".jpeg": "image/jpeg",

@@ -15,6 +15,7 @@ from typing import Dict, List, Optional, Set
 from .utils.config import get_config, LOG_DIR
 from .utils.extractors import clean_text_for_filename
 from .utils.fileops import (
+    MAX_FILENAME_BYTES,
     UnsafeFilenameError,
     choose_target,
     find_files,
@@ -340,7 +341,13 @@ class MediaRenamer:
         filename = "_".join(parts)
         filename = re.sub(r"_+", "_", filename).strip("_")
         
-        result = f"{filename}{original_path.suffix.lower()}"
+        extension = original_path.suffix.lower()
+        stem_budget = max(0, MAX_FILENAME_BYTES - len(extension.encode("utf-8")))
+        filename = filename[:stem_budget].rstrip("_")
+        if re.fullmatch(r"con|prn|aux|nul|com[1-9]|lpt[1-9]", filename):
+            filename += "_"
+
+        result = f"{filename}{extension}"
         if not filename or not is_safe_filename(result):
             raise UnsafeFilenameError(f"no usable filename for {original_path.name}")
         return result
@@ -388,6 +395,8 @@ class MediaRenamer:
         
         # Generate new filename; it must stay in the file's own folder
         try:
+            if not self._is_image(file_path) and not self._is_video(file_path):
+                raise UnsafeFilenameError("unsupported file extension")
             new_filename = self.generate_filename(metadata, file_path, ai_description)
             desired = target_in_same_folder(file_path, new_filename)
         except UnsafeFilenameError as e:

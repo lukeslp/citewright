@@ -29,6 +29,8 @@ def _block_end(content: str, open_index: int) -> int:
     opener = content[open_index]
     closer = "}" if opener == "{" else ")"
     depth = 0
+    brace_depth = 0
+    quoted = False
     escaped = False
     for i in range(open_index, len(content)):
         char = content[i]
@@ -36,24 +38,46 @@ def _block_end(content: str, open_index: int) -> int:
             escaped = False
         elif char == "\\":
             escaped = True
-        elif char == "{" or (opener == "(" and char == "("):
+        elif opener == "(" and char == '"' and brace_depth == 0:
+            quoted = not quoted
+        elif quoted:
+            continue
+        elif opener == "(" and char in "{}":
+            brace_depth += 1 if char == "{" else -1
+        elif brace_depth:
+            continue
+        elif char == opener:
             depth += 1
-        elif char == "}" or (opener == "(" and char == ")"):
+        elif char == closer:
             depth -= 1
-            if depth == 0 and char == closer:
+            if depth == 0:
                 return i + 1
     return len(content)  # unbalanced: keep the rest of the file as-is
 
 
 def _field_values(entry: str, field: str) -> List[str]:
-    pattern = rf'\b{field}\s*=\s*(\{{|"([^"]*)")'
+    pattern = re.compile(rf'\s*{re.escape(field)}\s*=\s*(?=[{{"])', re.IGNORECASE)
     values = []
-    for match in re.finditer(pattern, entry, re.IGNORECASE):
-        if match.group(1) == "{":
-            value = entry[match.end():_block_end(entry, match.end() - 1) - 1]
+    position = entry.find(",") + 1
+    field_start = True
+    while position < len(entry):
+        match = pattern.match(entry, position) if field_start else None
+        if match:
+            position = match.end()
+        char = entry[position]
+        if char == "{":
+            end = _block_end(entry, position)
+        elif char == '"':
+            quoted = re.match(r'"(?:\\.|[^"\\])*"', entry[position:])
+            end = position + quoted.end() if quoted else len(entry)
         else:
-            value = match.group(2)
-        values.append(value.strip().lower())
+            field_start = char == "," or (field_start and char.isspace())
+            position += 1
+            continue
+        if match:
+            values.append(entry[position + 1:end - 1].strip().lower())
+        position = end
+        field_start = False
     return values
 
 

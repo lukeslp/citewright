@@ -7,6 +7,7 @@ from docx import Document
 
 from citewright import __version__
 from citewright.api import CrossrefClient, PaperMetadata
+from citewright.media_renamer import MediaRenamer
 from citewright.utils import config
 from tests.first_pass_helpers import isolated_first_pass, run, sample_jpeg as jpeg, without_title_matches
 
@@ -196,3 +197,20 @@ def test_media_recursion_includes_videos(tmp_path, monkeypatch):
     capture.release.assert_called_once()
     assert names(nested) == ["128x72.mp4"]
     assert (nested / "128x72.mp4").read_bytes() == contents
+
+
+@pytest.mark.parametrize("suffix", [".TXT", ".pdf", ""])
+@pytest.mark.parametrize("flags", [(), ("--execute",)])
+def test_media_rejects_unsupported_single_file(tmp_path, monkeypatch, suffix, flags):
+    original = tmp_path / f"Keep This Name{suffix}"
+    original.write_bytes(b"unchanged contents")
+    generate = Mock(side_effect=AssertionError("filename generation must not run"))
+    monkeypatch.setattr(MediaRenamer, "generate_filename", generate)
+
+    result = run("media", str(original), *flags)
+
+    assert result.exit_code == 0
+    assert "unsupported" in result.output.lower()
+    generate.assert_not_called()
+    assert names(tmp_path) == [original.name]
+    assert original.read_bytes() == b"unchanged contents"

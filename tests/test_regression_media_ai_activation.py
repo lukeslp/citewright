@@ -1,4 +1,5 @@
 import base64
+from io import BytesIO
 from urllib.parse import urlsplit
 
 import pytest
@@ -24,8 +25,9 @@ from tests.first_pass_helpers import (
     ],
     ids=["flag-openai", "flag-ollama", "saved-config", "environment", "disabled"],
 )
+@pytest.mark.parametrize("suffix", [".jpg", ".BMP"])
 def test_media_vision_activation_and_image_contents(
-    tmp_path, jpeg, monkeypatch, model_provider, enable_with, provider
+    tmp_path, jpeg, monkeypatch, model_provider, enable_with, provider, suffix
 ):
     monkeypatch.setenv("OPENAI_API_KEY", "vision-test-key")
     options = ["config", "--ai-provider", provider]
@@ -38,6 +40,14 @@ def test_media_vision_activation_and_image_contents(
     model_provider.create.return_value = response_with("Evening Shoreline")
 
     photo = jpeg(tmp_path / "IMG_0002.jpg")
+    if suffix == ".BMP":
+        from PIL import Image
+
+        bitmap = photo.with_suffix(suffix)
+        with Image.open(photo) as image:
+            image.save(bitmap)
+        photo.unlink()
+        photo = bitmap
     photo_bytes = photo.read_bytes()
     args = ["media", str(tmp_path), "--execute"]
     if enable_with == "flag":
@@ -48,7 +58,8 @@ def test_media_vision_activation_and_image_contents(
     if enable_with == "disabled":
         model_provider.create.assert_not_called()
         model_provider.openai.assert_not_called()
-        assert (tmp_path / "20180704_test_camera_64x48.jpg").read_bytes() == photo_bytes
+        expected = "20180704_test_camera_64x48.jpg" if suffix == ".jpg" else "64x48.bmp"
+        assert (tmp_path / expected).read_bytes() == photo_bytes
         return
 
     model_provider.openai.assert_called_once()
@@ -68,9 +79,20 @@ def test_media_vision_activation_and_image_contents(
     ]
     assert len(image_urls) == 1
     media_type, encoded = image_urls[0].split(",", 1)
-    assert media_type == "data:image/jpeg;base64"
-    assert base64.b64decode(encoded, validate=True) == photo_bytes
-    assert (tmp_path / "20180704_evening_shoreline.jpg").read_bytes() == photo_bytes
+    decoded = base64.b64decode(encoded, validate=True)
+    if suffix == ".BMP":
+        assert media_type == "data:image/png;base64"
+        assert decoded.startswith(b"\x89PNG\r\n\x1a\n")
+        with Image.open(BytesIO(decoded)) as sent, Image.open(BytesIO(photo_bytes)) as original:
+            assert sent.format == "PNG"
+            assert sent.size == original.size
+            assert sent.convert("RGB").tobytes() == original.convert("RGB").tobytes()
+        expected = "evening_shoreline.bmp"
+    else:
+        assert media_type == "data:image/jpeg;base64"
+        assert decoded == photo_bytes
+        expected = "20180704_evening_shoreline.jpg"
+    assert (tmp_path / expected).read_bytes() == photo_bytes
 
 
 @pytest.mark.parametrize("flags,expected_calls", [((), 0), (("--ai",), 1)])

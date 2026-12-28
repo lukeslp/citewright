@@ -74,3 +74,27 @@ def test_semantic_scholar_reads_doi_from_external_ids():
     assert parsed.arxiv_id == "1706.03762"
     assert "externalIds" in SemanticScholarClient.DEFAULT_FIELDS
     assert "doi" not in SemanticScholarClient.DEFAULT_FIELDS
+
+
+def test_verified_arxiv_lookup_without_doi_is_used(tmp_path):
+    document = tmp_path / "paper.txt"
+    document.write_text("arXiv:1706.03762v7")
+    paper = {"title": "Ocean Study", "externalIds": {"ArXiv": "1706.03762"}}
+    with mock.patch.object(ag.ArxivClient, "get_by_id", return_value=None), \
+         mock.patch.object(SemanticScholarClient, "_get", return_value=paper) as lookup:
+        result = MetadataAggregator().aggregate(document)
+
+    assert result.strategy == "arxiv_lookup"
+    assert result.metadata.doi is None
+    assert result.metadata.arxiv_id == "1706.03762"
+    assert result.confidence >= 0.9
+    assert lookup.call_args.args[0].endswith("/paper/arXiv:1706.03762v7")
+
+
+def test_arxiv_lookup_confidence_requires_matching_identifier():
+    client = SemanticScholarClient()
+    for identifier, expected in (("1706.03762v2", 0.9), ("1706.00001", 0.75), (None, 0.75)):
+        paper = {"title": "Ocean Study", "externalIds": {"ArXiv": identifier}}
+        with mock.patch.object(client, "_get", return_value=paper):
+            assert client.get_by_arxiv_id("1706.03762").confidence == expected
+        assert client._parse_paper(paper).confidence == 0.75

@@ -197,7 +197,13 @@ class SemanticScholarClient(BaseClient):
     
     def get_by_arxiv_id(self, arxiv_id: str) -> Optional[PaperMetadata]:
         """Get paper by arXiv ID."""
-        return self._get_paper(f"arXiv:{arxiv_id}")
+        paper = self._get_paper(f"arXiv:{arxiv_id}")
+        if paper and paper.arxiv_id:
+            requested = re.sub(r"v\d+$", "", arxiv_id.lower())
+            returned = re.sub(r"v\d+$", "", paper.arxiv_id.lower())
+            if requested == returned:
+                paper.confidence = max(paper.confidence, 0.9)
+        return paper
     
     def _get_paper(self, paper_id: str) -> Optional[PaperMetadata]:
         """Get paper by any identifier."""
@@ -327,7 +333,10 @@ class ArxivClient(BaseClient):
                 entry_id = entry.find("atom:id", ns)
                 arxiv_id = None
                 if entry_id is not None and entry_id.text:
-                    match = re.search(r"(\d{4}\.\d{4,5}(?:v\d+)?)", entry_id.text)
+                    match = re.search(
+                        r"((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?/\d{7})(?:v\d+)?)",
+                        entry_id.text, re.IGNORECASE,
+                    )
                     if match:
                         arxiv_id = match.group(1)
                 
