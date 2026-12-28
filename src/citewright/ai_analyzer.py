@@ -270,7 +270,7 @@ class AIAnalyzer:
                 from io import BytesIO
                 from PIL import Image
 
-                with Image.open(image_path) as image, BytesIO() as buffer:
+                with Image.open(image_path, formats=["BMP"]) as image, BytesIO() as buffer:
                     image.save(buffer, format="PNG")
                     image_data = base64.b64encode(buffer.getvalue()).decode("utf-8")
                 suffix = ".png"
