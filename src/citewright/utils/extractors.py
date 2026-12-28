@@ -78,7 +78,8 @@ ARXIV_PATTERNS = [
     r'arxiv\.org/abs/(\d{4}\.\d{4,5}(?:v\d+)?)',
     r'arxiv\.org/pdf/(\d{4}\.\d{4,5}(?:v\d+)?)',
     # Old-style arXiv IDs
-    r'arXiv[:\s]*([a-z-]+/\d{7}(?:v\d+)?)',
+    r'arXiv[:\s]*([a-z-]+(?:\.[a-z-]+)?/\d{7}(?:v\d+)?)',
+    r'arxiv\.org/(?:abs|pdf)/([a-z-]+(?:\.[a-z-]+)?/\d{7}(?:v\d+)?)',
 ]
 
 ISBN_PATTERNS = [

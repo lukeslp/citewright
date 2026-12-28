@@ -7,6 +7,7 @@ import pytest
 
 from citewright.aggregator import MetadataAggregator
 from citewright.api import PaperMetadata
+from citewright.media_renamer import MediaRenamer
 from citewright.pdf_renamer import PDFRenamer
 from citewright.utils.fileops import UnsafeFilenameError
 from tests.filename_helpers import EXTENSIONS, metadata_cases
@@ -132,3 +133,25 @@ def test_collision_suffix_fits_during_preview_and_rename(tmp_path, monkeypatch):
     ]
     assert [op.new_path for op in executed] == [op.new_path for op in preview]
     assert [op.new_path.read_text() for op in executed] == ["first.txt", "second.txt"]
+
+
+@pytest.mark.parametrize("suffix", [".JPG", ".jpeg", ".webp", ".mp4"])
+def test_media_long_description_fits_filename_budget(suffix):
+    renamer = MediaRenamer()
+    prefix = "20200102_"
+    extension = suffix.lower()
+    result = renamer.generate_filename(
+        {"date_taken": "20200102"}, Path(f"photo{suffix}"), "é" * 300,
+    )
+
+    assert result == prefix + "e" * (255 - len(prefix) - len(extension)) + extension
+    assert len(result.encode("utf-8")) == 255
+
+
+@pytest.mark.parametrize("device", sorted(WINDOWS_DEVICE_NAMES))
+def test_media_device_names_are_protected(device):
+    renamer = MediaRenamer()
+    expected = f"{device.lower()}_.jpg"
+
+    assert renamer.generate_filename({}, Path("photo.JPG"), device) == expected
+    assert renamer.generate_filename({}, Path(f"{device}.JPG")) == expected

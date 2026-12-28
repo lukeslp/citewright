@@ -46,3 +46,26 @@ def test_doi_with_escaped_characters_is_found_after_reload(tmp_path):
     loaded = BibTeXManager(bib)
     assert loaded.add(PaperMetadata(title="Updated Title", doi=doi.lower())) == key
     assert len(loaded) == 1
+
+
+@pytest.mark.parametrize("title", [
+    "{An opening ( parenthesis}",
+    "{A closing ) parenthesis}",
+    '"An opening ( parenthesis"',
+    '"A closing ) parenthesis"',
+    r'"An escaped \" quote and ) parenthesis"',
+])
+def test_parenthesized_entry_ignores_parentheses_in_values(tmp_path, title):
+    bib = tmp_path / "papers.bib"
+    first = f"@article(first, title = {title}, doi = {{10.1234/first}})"
+    second = "@article(second, title = {Second Paper}, doi = {10.1234/second})"
+    bib.write_text(f"{first}\n\n{second}\n")
+
+    for _ in range(2):
+        loaded = BibTeXManager(bib)
+        assert loaded.get("first") == first
+        assert loaded.get("second") == second
+        assert loaded.add(PaperMetadata(title="Updated", doi="10.1234/first")) == "first"
+        assert loaded.add(PaperMetadata(title="Updated", doi="10.1234/second")) == "second"
+        assert len(loaded) == 2
+        loaded.save()

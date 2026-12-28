@@ -1,3 +1,4 @@
+from citewright.api.clients import ArxivClient
 from citewright.utils.extractors import (
     clean_text_for_filename,
     extract_identifiers,
@@ -24,6 +25,24 @@ def test_other_identifiers():
     assert ids.arxiv_id == "1706.03762v7"
     assert ids.pmid == "26017442"
     assert ids.isbn == "9780262033848"
+
+
+def test_legacy_arxiv_identifiers_in_urls_and_responses():
+    for identifier in ("hep-th/9901001", "math.GT/0309136v2", "astro-ph/0601001v3", "1706.03762v7"):
+        for location in ("abs", "pdf"):
+            url = f"https://arxiv.org/{location}/{identifier}"
+            if location == "pdf":
+                url += ".pdf"
+            assert extract_identifiers(url).arxiv_id == identifier
+        assert extract_identifiers(f"arXiv:{identifier}").arxiv_id == identifier
+        response = f'''<feed xmlns="http://www.w3.org/2005/Atom"><entry>
+            <id>http://arxiv.org/abs/{identifier}</id><title>Ocean Study</title>
+            <published>2003-09-13T00:00:00Z</published>
+            </entry></feed>'''
+        papers = ArxivClient()._parse_response(response)
+        assert len(papers) == 1
+        assert papers[0].arxiv_id == identifier
+        assert papers[0].url == f"https://arxiv.org/abs/{identifier}"
 
 
 def test_accented_names_keep_their_letters():
